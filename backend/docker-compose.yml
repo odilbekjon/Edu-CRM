@@ -1,0 +1,51 @@
+# Edu-CRM backend — bitta VPS uchun: PostgreSQL 17 + API.   Ishga tushirish va tafsilotlar: README.md -> "Docker / VPS".
+#
+#   cp .env.docker.example .env      # va qiymatlarni to'ldiring (POSTGRES_PASSWORD, JWT_SECRET, CORS_ORIGIN, ...)
+#   docker compose up -d --build
+#
+# API faqat 127.0.0.1:4000 da tinglaydi — tashqariga reverse proxy (Caddy/nginx, HTTPS bilan) chiqaradi. Baza hech qayerga ochilmaydi.
+# `.env` ikki vazifani bajaradi: compose o'zgaruvchilarini almashtiradi (${...}) va api konteyneriga muhit sifatida beriladi (env_file).
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: edu_crm
+      POSTGRES_DB: edu_crm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env ichida POSTGRES_PASSWORD ni bering}
+      # Bazani UTF8 da yaratish (o'zbek lotin/kirill, "ʻ" belgilari uchun)
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edu_crm -d edu_crm"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: edu-crm-api:latest
+    restart: unless-stopped
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    # Ixtiyoriy sozlamalar (CORS_ORIGIN, SEED_DEMO, ADMIN_*, COOKIE_*, ACCESS_TOKEN_TTL, ...) shu fayldan keladi
+    env_file:
+      - .env
+    # `environment` env_file'dan ustun turadi: quyidagilar doim shu qiymatda
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      DATABASE_URL: postgresql://edu_crm:${POSTGRES_PASSWORD}@db:5432/edu_crm?schema=public
+      JWT_SECRET: ${JWT_SECRET:?.env ichida JWT_SECRET ni bering (kamida 32 tasodifiy belgi)}
+    ports:
+      - "127.0.0.1:4000:4000"
+
+volumes:
+  pgdata:

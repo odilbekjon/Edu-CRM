@@ -20,6 +20,8 @@ async function main() {
     password: PASSWORD,
     port: PORT,
     persistent: true,
+    // Windows'da initdb tizim kodlamasini (WIN1252) tanlaydi: "ʻ", kirill harflari yozilmay 500 beradi. Production bazasi ham UTF8 bo'lishi kerak.
+    initdbFlags: ["--encoding=UTF8"],
     onLog: () => {},
     onError: (e: unknown) => console.error("[postgres]", e),
   });

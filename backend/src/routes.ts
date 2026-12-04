@@ -1,5 +1,6 @@
 // Barcha /api yo'llari shu yerda ulanadi. Yangi modul qo'shganda faqat shu faylga bitta qator qo'shing.
 import { Router } from "express";
+import { appDataRouter } from "./modules/appData";
 import { attendanceRouter } from "./modules/attendance";
 import { authRouter } from "./modules/auth";
 import { catalogRouter } from "./modules/catalog";
@@ -31,5 +32,6 @@ export function buildApiRouter(): Router {
   api.use("/attendance", attendanceRouter);
   api.use("/grades", gradesRouter);
   api.use("/dashboard", dashboardRouter);
+  api.use("/app-data", appDataRouter);
   return api;
 }

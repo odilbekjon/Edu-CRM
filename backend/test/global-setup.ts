@@ -28,6 +28,8 @@ export default async function setup() {
     password: "postgres",
     port,
     persistent: false,
+    // Windows'da initdb tizim kodlamasini (WIN1252) tanlaydi: "ğ", "ʻ", kirill harflari yozilmay 500 beradi. Production bazasi ham UTF8 bo'lishi kerak.
+    initdbFlags: ["--encoding=UTF8"],
     onLog: () => {},
     onError: () => {},
   });

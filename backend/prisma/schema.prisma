@@ -118,6 +118,7 @@ model User {
   notifications     Notification[]
   notificationReads NotificationRead[]
   refreshTokens     RefreshToken[]
+  appData           AppData[]          @relation("AppDataUpdatedBy")
 
   @@index([role])
   @@index([branchId])
@@ -446,4 +447,19 @@ model Grade {
   @@index([studentId])
   @@index([date])
   @@map("grades")
+}
+
+/// Brauzerdagi (localStorage) UI sozlamalarining server nusxasi: kalit -> JSON qiymat (massiv yoki obyekt).
+/// Ruxsat etilgan kalitlar va ularning shakli: src/modules/appData.ts. Oxirgi yozuv yutadi (last write wins).
+model AppData {
+  key         String   @id @db.VarChar(64)
+  value       Json
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Oxirgi yozgan xodim; xodim o'chirilsa havola uziladi (SET NULL)
+  updatedById Int?     @map("updated_by_id")
+
+  updatedBy User? @relation("AppDataUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([updatedById])
+  @@map("app_data")
 }

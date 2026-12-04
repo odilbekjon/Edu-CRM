@@ -25,7 +25,9 @@ npm run dev                     # http://localhost:4000  (tsx watch)
 Frontend: `VITE_API_URL=http://localhost:4000/api npm run dev` (from the repo root). Login: `91 517 97 74` / `1111` (CEO),
 `93 986 66 76` / `1111` (teacher).
 
-Using your own PostgreSQL instead of `db:dev`: put its URL into `DATABASE_URL` in `.env`.
+Using your own PostgreSQL instead of `db:dev`: put its URL into `DATABASE_URL` in `.env`. The database must be UTF8 (Uzbek `ʻ`, Cyrillic, ...).
+`db:dev` and the test database are created with `--encoding=UTF8` (Windows' `initdb` would otherwise pick WIN1252 and reject such text with a 500);
+if you have a `backend/.pgdata` made before that flag, delete the folder once so it is re-created.
 
 ## Scripts
 
@@ -68,7 +70,7 @@ Validated at start-up (`src/config.ts`); a bad value stops the server with a rea
 ## Layout
 
 ```
-prisma/schema.prisma        15 mock tables + refresh_tokens + notification_reads, migrations/ (committed), seed.ts (CLI wrapper)
+prisma/schema.prisma        15 mock tables + refresh_tokens + notification_reads + app_data, migrations/ (committed), seed.ts (CLI wrapper)
 src/server.ts               bootstrap: connect → ensureSeed() → listen → graceful shutdown
 src/app.ts                  createApp(): helmet, CORS, cookies, JSON limit, /health, /api (auth → routers → 404), error handler
 src/routes.ts               mounts every module under /api  (add one line per new module)
@@ -83,9 +85,11 @@ src/lib/search.ts           matchesQuery / normQuery (exact port)
 src/lib/enrollments.ts      activeLiveEnrollment filter, countActiveStudents()
 src/lib/{password,tokens,errors,prisma-errors}.ts
 src/middleware/            auth (Bearer → req.auth), error (central handler + 404), rateLimit
-src/modules/               auth ✔ public ✔ users ✔ catalog ✔(branches/courses/rooms) refs ✔  |  all 14 routers ported (see Status)
+src/modules/               auth public users catalog(branches/courses/rooms) groups students payments expenses leads reminders
+                            notifications attendance grades dashboard  (all 14 mock routers) | appData (generic UI-settings store, not in the mock) | refs (shared lookups)
 src/seed/                  demo.ts (port of the mock seed()), index.ts (ensureSeed)
 test/                      global-setup (embedded PG), helpers, *.test.ts
+Dockerfile, docker-compose.yml, .dockerignore, .env.docker.example   portable deployment for one VPS (see "Docker / VPS")
 ```
 
 ## Conventions
@@ -151,8 +155,27 @@ under a Postgres advisory lock, only when the DB has **no users**: `SEED_DEMO=tr
 ## Status
 
 All 14 routers are ported from the mock (auth, public, users, branches/courses/rooms, groups, students, payments + withdrawals + charge-month,
-expenses, leads, reminders, notifications, attendance, grades, dashboard). `npm test`: 17 files, 312 tests on a real PostgreSQL.
+expenses, leads, reminders, notifications, attendance, grades, dashboard), plus one addition that is not in the mock: the **app-data** key/value store
+(below). `npm test`: 18 files, 349 tests on a real PostgreSQL.
 The frontend (all 22 main routes) was also run against this API locally with `VITE_API_URL=http://localhost:4000/api`: no console errors, no 4xx/5xx.
+
+**App-data (`modules/appData.ts`, table `app_data`, migration `20261205000000_app_data`)** — server-side home for UI settings that used to live only in the
+browser's localStorage. Generic JSON store: `key` (≤ 64 chars) → `value` (jsonb), `updatedAt`, `updatedById` (→ users, ON DELETE SET NULL).
+
+| Endpoint | Roles | Result |
+|---|---|---|
+| `GET /api/app-data/:key` | any | `{ key, value, updatedAt }`; a never-written key → 200 with `value: null, updatedAt: null` |
+| `PUT /api/app-data/:key` body `{ value }` | MANAGE (ceo/admin/manager); `group_comments:*` and `teacher_notes:*` also teacher | upsert, last write wins, same shape as GET |
+
+Allowed keys (anything else → 400 `Kalit noto'g'ri`): arrays — `holidays`, `archive_reasons`, `forms`, `blog`, `tags`, `group_comments:<id>`,
+`teacher_notes:<id>`; objects — `salaries`, `general_settings`, `grade_settings`, `group_discounts:<id>`. `<id>` is a positive integer without leading
+zeros, ≤ INT_MAX. `group_*:<id>` needs an existing group (404 `Guruh topilmadi`), `teacher_notes:<id>` an existing user with role teacher (404
+`O'qituvchi topilmadi`) — checked on GET and PUT. A teacher can read/write `group_comments:<id>` only for their own groups (403 `Ruxsat yo'q`, via
+`groupAccess`); they can read every other key but PUT only `group_comments:*` / `teacher_notes:*` (403 `Bu amal uchun ruxsat yo'q`; `teacher_notes:<id>`
+is not restricted to the teacher's own id). Value rules: `value` missing → 400 `Qiymat kerak`; must be an array/object (400 `Qiymat massiv yoki obyekt
+bo'lishi kerak`), the exact type the key needs (`Qiymat massiv bo'lishi kerak` / `Qiymat obyekt bo'lishi kerak`), ≤ 200 000 bytes of JSON (400 `Qiymat juda
+katta`), nesting ≤ 32, no NUL / unpaired surrogates / non-finite numbers (jsonb would reject them with a 500). Order: key → role → value → referenced row.
+To add a key, extend `STATIC_KEYS` / `SCOPED_KEYS` in the module (and the tests).
 
 Shared helpers: `lib/groups.ts` (groupInclude, serializeGroup, visibleGroupsWhere, groupFields), `lib/students.ts` (studentInclude, serializeStudent,
 liveStudent, adjustBalance, removeStudents, recomputeBalance), `lib/enroll.ts` (lockGroup, assertRoomFree, enroll), `modules/refs.ts`
@@ -169,7 +192,34 @@ Rules worth remembering when adding code:
 * Tests must not import from the frontend tree (`../../src/...` is ESM and breaks the CommonJS typecheck, TS1541).
 
 Known gaps / ideas: there is no DB-level unique index on charges (student, group, period), so charge-month dedupes under an advisory lock; the
-frontend-only settings (Forms, Blog, Tags, Holidays, archive reasons) are still stored in the browser, not in this API.
+frontend still has to be switched from localStorage to the app-data endpoints (the API side is done); app-data is last-write-wins (no versioning / conflict detection).
+
+## Docker / VPS
+
+Portable deployment for one Linux VPS: `docker-compose.yml` (PostgreSQL 17 + API), `Dockerfile` (multi-stage, `node:22-slim`, non-root user, `/health`
+healthcheck), `.dockerignore`, `.env.docker.example`. **These files were written without Docker available on the authoring machine and have not been built or
+run yet** — do a first `docker compose up --build` and check `docker compose logs api` before relying on them.
+
+```bash
+cd backend
+cp .env.docker.example .env      # fill in POSTGRES_PASSWORD, JWT_SECRET, CORS_ORIGIN and SEED_DEMO or ADMIN_PHONE/ADMIN_PASSWORD
+docker compose up -d --build
+docker compose logs -f api       # "[seed] ..." then "[server] http://localhost:4000"
+curl http://127.0.0.1:4000/health    # {"status":"ok","db":"up"}
+```
+
+* `db`: `postgres:17-alpine`, data in the named volume `pgdata`, healthcheck `pg_isready`, not published to the host. The password is only applied when the volume is
+  first initialised; the database is created as UTF8.
+* `api`: built from `Dockerfile`, waits for `db` to be healthy, `restart: unless-stopped`, published **only on `127.0.0.1:4000`** — put a reverse proxy with HTTPS
+  in front (e.g. Caddy: `api.example.com { reverse_proxy 127.0.0.1:4000 }`). Production defaults apply (`NODE_ENV=production`: Secure + SameSite=None cookies,
+  `trust proxy` = 1 hop, strict CORS), so the frontend origin must be in `CORS_ORIGIN`, and the frontend is built with `VITE_API_URL=https://api.example.com/api`.
+  Without HTTPS (testing only) set `COOKIE_SECURE=false` and `COOKIE_SAMESITE=lax`.
+* The container start command is `npx prisma migrate deploy && node dist/server.js`: committed migrations are applied on every start, then the server seeds an
+  **empty** database per `SEED_DEMO` / `ADMIN_*` (with neither set, no user exists and nobody can log in).
+* `.env` (never committed, never copied into the image) feeds both compose substitution and the api container; `DATABASE_URL`, `NODE_ENV`, `PORT` and `JWT_SECRET`
+  are set by `docker-compose.yml` itself. Use a URL-safe `POSTGRES_PASSWORD` (`openssl rand -hex 24`), it ends up inside `DATABASE_URL`.
+* Update: `git pull && docker compose up -d --build`. Backup: `docker compose exec -T db pg_dump -U edu_crm edu_crm | gzip > edu_crm_$(date +%F).sql.gz`.
+  Restore into an empty database: `gunzip -c file.sql.gz | docker compose exec -T db psql -U edu_crm -d edu_crm`.
 
 ## Notes / limitations
 

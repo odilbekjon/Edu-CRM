@@ -1,0 +1,22 @@
+# Docker build kontekstiga tushmasligi kerakli narsalar (sirlar, og'ir/keraksiz papkalar)
+node_modules
+dist
+coverage
+.pgdata
+*.log
+
+# Sirlar: .env fayllari tasvirga kirmasligi shart (muhit compose / `docker run -e` orqali beriladi)
+.env
+.env.*
+
+.git
+.gitignore
+
+# Build uchun kerak emas (tsconfig.build.json faqat src/ ni kompilyatsiya qiladi)
+test
+scripts
+vitest.config.mts
+README.md
+Dockerfile
+.dockerignore
+docker-compose.yml
