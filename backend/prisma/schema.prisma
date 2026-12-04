@@ -1,0 +1,449 @@
+// Edu-CRM ma'lumotlar bazasi sxemasi (PostgreSQL).
+//
+// Konvensiyalar (barcha modullar uchun majburiy):
+//  - id: butun son (autoincrement) — UI raqamli id'lardan foydalanadi.
+//  - Pul: BigInt (100 mlrd so'mgacha). JSON'ga chiqarishda serializatorda Number()'ga o'giriladi (src/lib/serializers.ts: `num`).
+//  - Sana (YYYY-MM-DD): @db.Date. JSON'ga aynan "YYYY-MM-DD" ko'rinishida chiqadi (`dayStr`). Yozishda `dayDate("YYYY-MM-DD")`.
+//  - Vaqt tamg'asi: @db.Timestamptz(3). JSON'ga ISO satr (`toISOString()`) bo'lib chiqadi — mock bilan bir xil.
+//  - Reminder.dueAt — mock'dagi kabi "YYYY-MM-DDTHH:MM" satri (vaqt zonasiz, aynan qaytariladi), shuning uchun String.
+//  - Student.deletedAt — "yumshoq o'chirish": to'lov/yechim tarixi bor o'quvchi o'chirilmaydi, deletedAt qo'yiladi (ro'yxatlarda ko'rinmaydi).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ceo
+  admin
+  manager
+  accountant
+  teacher
+
+  @@map("role")
+}
+
+enum BadgeColor {
+  blue
+  green
+  amber
+
+  @@map("badge_color")
+}
+
+enum GroupStatus {
+  Active
+  Archive
+  Completed
+
+  @@map("group_status")
+}
+
+enum LeadStatus {
+  new
+  contacted
+  trial
+  converted
+  lost
+
+  @@map("lead_status")
+}
+
+enum AttendanceStatus {
+  present
+  absent
+  late
+  excused
+
+  @@map("attendance_status")
+}
+
+enum ExpenseKind {
+  expense
+  refund
+
+  @@map("expense_kind")
+}
+
+model Branch {
+  id      Int     @id @default(autoincrement())
+  name    String
+  address String?
+  phone   String?
+
+  users    User[]
+  rooms    Room[]
+  groups   Group[]
+  students Student[]
+  payments Payment[]
+  expenses Expense[]
+  leads    Lead[]
+
+  @@map("branches")
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  /// Foydalanuvchiga ko'rinadigan 7 xonali identifikator
+  uid          String    @unique
+  fullName     String    @map("full_name")
+  /// 9 ta raqam (998 prefiksisiz)
+  phone        String    @unique
+  /// bcrypt(sha256(parol)) — src/lib/password.ts
+  passwordHash String    @map("password_hash")
+  /// Oshirilsa, shu foydalanuvchining barcha access tokenlari bekor bo'ladi
+  tokenVersion Int       @default(0) @map("token_version")
+  email        String?
+  telegram     String?
+  role         Role      @default(teacher)
+  dob          DateTime? @db.Date
+  gender       String?
+  percent      Float?
+  active       Boolean   @default(true)
+  branchId     Int?      @map("branch_id")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  groups            Group[]            @relation("GroupTeacher")
+  payments          Payment[]          @relation("PaymentCreatedBy")
+  charges           Charge[]           @relation("ChargeCreatedBy")
+  reminders         Reminder[]         @relation("ReminderOwner")
+  assignedReminders Reminder[]         @relation("ReminderAssignee")
+  notifications     Notification[]
+  notificationReads NotificationRead[]
+  refreshTokens     RefreshToken[]
+
+  @@index([role])
+  @@index([branchId])
+  @@map("users")
+}
+
+model RefreshToken {
+  id            Int       @id @default(autoincrement())
+  userId        Int       @map("user_id")
+  /// sha256(token) — token o'zi bazada saqlanmaydi
+  tokenHash     String    @unique @map("token_hash")
+  /// Bir login sessiyasi (rotatsiya zanjiri) uchun umumiy id
+  familyId      String    @map("family_id")
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(3)
+  /// rotated | logout | reuse | password | admin
+  revokedReason String?   @map("revoked_reason")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  userAgent     String?   @map("user_agent")
+  ip            String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model Course {
+  id             Int     @id @default(autoincrement())
+  name           String
+  code           String? @unique
+  price          BigInt  @default(0)
+  color          String  @default("#4f7cff")
+  lessonDuration String  @default("90 minutes") @map("lesson_duration")
+  courseDuration Int     @default(6) @map("course_duration")
+  description    String  @default("")
+
+  groups Group[]
+  leads  Lead[]
+
+  @@map("courses")
+}
+
+model Room {
+  id       Int    @id @default(autoincrement())
+  name     String
+  capacity Int    @default(20)
+  branchId Int?   @map("branch_id")
+
+  branch Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  groups Group[]
+
+  @@unique([branchId, name])
+  @@index([branchId])
+  @@map("rooms")
+}
+
+model Group {
+  id              Int         @id @default(autoincrement())
+  name            String
+  badge           String      @default("")
+  badgeColor      BadgeColor  @default(blue) @map("badge_color")
+  startDate       DateTime    @map("start_date") @db.Date
+  endDate         DateTime    @map("end_date") @db.Date
+  days            String      @default("Odd days")
+  lessonStartTime String      @default("09:00") @map("lesson_start_time")
+  price           BigInt      @default(0)
+  status          GroupStatus @default(Active)
+  tags            String[]    @default([])
+  courseId        Int         @map("course_id")
+  teacherId       Int         @map("teacher_id")
+  roomId          Int?        @map("room_id")
+  branchId        Int?        @map("branch_id")
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  course  Course  @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  teacher User    @relation("GroupTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  room    Room?   @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  branch  Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  enrollments Enrollment[]
+  attendance  Attendance[]
+  grades      Grade[]
+  charges     Charge[]
+  reminders   Reminder[]
+
+  @@index([courseId])
+  @@index([teacherId])
+  @@index([roomId])
+  @@index([branchId])
+  @@index([status])
+  @@map("groups")
+}
+
+model Student {
+  id        Int       @id @default(autoincrement())
+  fullName  String    @map("full_name")
+  /// 9 ta raqam; lead'dan o'tgan o'quvchida telefon bo'lmasa bo'sh satr ("")
+  phone     String
+  phone2    String?
+  dob       DateTime? @db.Date
+  gender    String?
+  comment   String?
+  /// To'lovlar − yechimlar (so'm). Manfiy = qarz. Yozuvlar o'zgarganda tranzaksiya ichida yangilanadi.
+  balance   BigInt    @default(0)
+  active    Boolean   @default(true)
+  branchId  Int?      @map("branch_id")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Yumshoq o'chirish belgisi (to'lov tarixi bor o'quvchi uchun)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  enrollments Enrollment[]
+  payments    Payment[]
+  charges     Charge[]
+  attendance  Attendance[]
+  grades      Grade[]
+  reminders   Reminder[]
+
+  @@index([deletedAt])
+  @@index([phone])
+  @@index([branchId])
+  @@map("students")
+}
+
+model Enrollment {
+  id        Int       @id @default(autoincrement())
+  studentId Int       @map("student_id")
+  groupId   Int       @map("group_id")
+  active    Boolean   @default(true)
+  joinedAt  DateTime  @default(now()) @map("joined_at") @db.Timestamptz(3)
+  leftAt    DateTime? @map("left_at") @db.Timestamptz(3)
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  group   Group   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, groupId])
+  @@index([groupId, active])
+  @@index([active, leftAt])
+  @@map("enrollments")
+}
+
+model Payment {
+  id          Int      @id @default(autoincrement())
+  /// To'lov tarixi bor o'quvchi qattiq o'chirilmaydi (RESTRICT) — soft-delete ishlatiladi
+  studentId   Int      @map("student_id")
+  amount      BigInt
+  method      String   @default("Cash")
+  date        DateTime @db.Date
+  comment     String?
+  createdById Int?     @map("created_by_id")
+  branchId    Int?     @map("branch_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  createdBy User?   @relation("PaymentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  branch    Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([studentId])
+  @@index([date])
+  @@index([createdById])
+  @@index([branchId])
+  @@map("payments")
+}
+
+/// Hisobdan yechimlar (oylik to'lov yechimi yoki qo'lda yechim). Mock'dagi "charges".
+model Charge {
+  id          Int      @id @default(autoincrement())
+  studentId   Int      @map("student_id")
+  /// Guruh o'chirilsa, tarixiy yozuv saqlanadi, havola uziladi (SET NULL)
+  groupId     Int?     @map("group_id")
+  amount      BigInt
+  date        DateTime @db.Date
+  /// YYYY-MM (oylik yechim uchun), qo'lda yechimda null
+  period      String?
+  comment     String?
+  createdById Int?     @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  group     Group?  @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  createdBy User?   @relation("ChargeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([studentId])
+  @@index([groupId])
+  @@index([period, studentId, groupId])
+  @@index([date])
+  @@index([createdById])
+  @@map("charges")
+}
+
+model Expense {
+  id        Int         @id @default(autoincrement())
+  title     String
+  category  String      @default("Other")
+  amount    BigInt
+  date      DateTime    @db.Date
+  comment   String?
+  payee     String?
+  method    String      @default("Cash")
+  kind      ExpenseKind @default(expense)
+  branchId  Int?        @map("branch_id")
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([date])
+  @@index([category])
+  @@index([branchId])
+  @@map("expenses")
+}
+
+model Lead {
+  id        Int        @id @default(autoincrement())
+  name      String
+  /// 9 ta raqam yoki to'ldirgich "—"
+  phone     String
+  source    String?
+  status    LeadStatus @default(new)
+  comment   String?
+  courseId  Int?       @map("course_id")
+  branchId  Int?       @map("branch_id")
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  course Course? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([courseId])
+  @@index([branchId])
+  @@index([createdAt])
+  @@map("leads")
+}
+
+model Reminder {
+  id         Int     @id @default(autoincrement())
+  title      String
+  note       String?
+  /// "YYYY-MM-DD" yoki "YYYY-MM-DDTHH:MM[:SS]" — mock'dagidek aynan qaytariladi
+  dueAt      String  @map("due_at")
+  done       Boolean @default(false)
+  tags       String?
+  /// Egasi: foydalanuvchi o'chirilsa eslatma ham o'chadi (CASCADE)
+  userId     Int?    @map("user_id")
+  /// Tayinlangan xodim: o'chirilsa egasiz qoladi (SET NULL)
+  assigneeId Int?    @map("assignee_id")
+  studentId  Int?    @map("student_id")
+  groupId    Int?    @map("group_id")
+
+  user     User?    @relation("ReminderOwner", fields: [userId], references: [id], onDelete: Cascade)
+  assignee User?    @relation("ReminderAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  student  Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  group    Group?   @relation(fields: [groupId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([assigneeId])
+  @@index([dueAt])
+  @@index([studentId])
+  @@index([groupId])
+  @@map("reminders")
+}
+
+/// userId = null — hammaga yuborilgan (broadcast) bildirishnoma: o'qilgan holati NotificationRead'da (foydalanuvchi bo'yicha).
+/// userId != null — shaxsiy bildirishnoma: o'qilgan holati `read` ustunida.
+model Notification {
+  id        Int      @id @default(autoincrement())
+  text      String
+  read      Boolean  @default(false)
+  userId    Int?     @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user  User?              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reads NotificationRead[]
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+model NotificationRead {
+  notificationId Int      @map("notification_id")
+  userId         Int      @map("user_id")
+  readAt         DateTime @default(now()) @map("read_at") @db.Timestamptz(3)
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, userId])
+  @@index([userId])
+  @@map("notification_reads")
+}
+
+model Attendance {
+  id        Int              @id @default(autoincrement())
+  groupId   Int              @map("group_id")
+  studentId Int              @map("student_id")
+  date      DateTime         @db.Date
+  status    AttendanceStatus
+
+  group   Group   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, studentId, date])
+  @@index([groupId, date])
+  @@index([studentId])
+  @@index([date])
+  @@map("attendance")
+}
+
+model Grade {
+  id        Int      @id @default(autoincrement())
+  groupId   Int      @map("group_id")
+  studentId Int      @map("student_id")
+  /// 0..100
+  value     Int
+  date      DateTime @db.Date
+
+  group   Group   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, studentId, date])
+  @@index([groupId, date])
+  @@index([studentId])
+  @@index([date])
+  @@map("grades")
+}

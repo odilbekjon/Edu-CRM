@@ -1,0 +1,45 @@
+# Render Blueprint — Edu-CRM backend (Node web service + PostgreSQL).
+# Ishlatish: Render Dashboard > New > Blueprint > GitHub repo'ni tanlang. Batafsil: docs/DEPLOY.md
+databases:
+  - name: edu-crm-db
+    plan: free # DIQQAT: bepul PostgreSQL ~30 kundan keyin o'chadi (docs/DEPLOY.md). Jiddiy ishlatishda pullik rejaga o'ting.
+    region: frankfurt # web service bilan bir xil region bo'lishi shart
+    databaseName: edu_crm
+    user: edu_crm
+    ipAllowList: [] # faqat Render ichidagi ulanishlar (tashqaridan psql kerak bo'lsa, IP qo'shing)
+
+services:
+  - type: web
+    name: edu-crm-api
+    runtime: node
+    plan: free # bepul reja: 15 daqiqa harakatsizlikdan keyin uxlaydi (cold start)
+    region: frankfurt
+    rootDir: backend
+    buildCommand: npm ci && npx prisma generate && npm run build
+    startCommand: npx prisma migrate deploy && node dist/server.js
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: edu-crm-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      # Frontend (Vercel) manzili, masalan https://edu-crm.vercel.app (vergul bilan bir nechta; oxirida "/" siz).
+      # Vercel rewrite ishlatilsa (docs/DEPLOY.md) ham shu yerga frontend manzilini yozing.
+      - key: CORS_ORIGIN
+        sync: false
+      # true: birinchi ishga tushishda demo ma'lumotlar (CEO 91 517 97 74 / 1111). Faqat bazada foydalanuvchi yo'q bo'lsa ishlaydi.
+      # Haqiqiy ma'lumotlar bilan boshlash uchun "false" qiling va pastdagi ADMIN_* ni qo'shing.
+      - key: SEED_DEMO
+        value: "true"
+      # Access token muddati. VITE_API_COOKIES=true (Vercel rewrite varianti) ishlatilsa "1h" qiling — token avtomatik yangilanadi.
+      - key: ACCESS_TOKEN_TTL
+        value: 12h
+      # SEED_DEMO=false bo'lsa, Dashboard > Environment ga qo'lda qo'shing (birinchi CEO yaratiladi):
+      #   ADMIN_PHONE=901234567   ADMIN_PASSWORD=<kuchli parol>   ADMIN_NAME="Bosh direktor"

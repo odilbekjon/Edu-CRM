@@ -8,7 +8,7 @@ import cover from "../../assets/login.png";
 import { useAuth } from "../../Context/AuthContext";
 import { useThemeMode } from "../../Context/ThemeModeContext";
 import { LangMenu, ThemeToggle } from "../../components/PreferenceToggles";
-import { errorMessage, phoneDigits } from "../../api";
+import { USE_MOCK, errorMessage, phoneDigits } from "../../api";
 
 const FEATURES = [
   "O'quvchilar, guruhlar va o'qituvchilarni bir joyda boshqaring",
@@ -27,9 +27,9 @@ const LoginPage = () => {
   // Brend paneli (va 1 MB lik muqova rasmi) faqat keng ekranda render qilinadi — telefonda umuman yuklanmaydi
   const showBrand = useMediaQuery("(min-width:900px)", { noSsr: true });
 
-  // Standart (demo) kirish ma'lumotlari — maydonlar oldindan to'ldirilgan
-  const [phone, setPhone] = useState(DEFAULT_PHONE);
-  const [password, setPassword] = useState(DEFAULT_PASSWORD);
+  // Demo (backend'siz) rejimda standart kirish ma'lumotlari oldindan to'ldiriladi; haqiqiy backend bilan — bo'sh maydonlar
+  const [phone, setPhone] = useState(USE_MOCK ? DEFAULT_PHONE : "");
+  const [password, setPassword] = useState(USE_MOCK ? DEFAULT_PASSWORD : "");
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState("");
   const [phoneError, setPhoneError] = useState("");
@@ -205,9 +205,11 @@ const LoginPage = () => {
             {loading ? <CircularProgress size={22} color="inherit" /> : "Kirish"}
           </Button>
 
-          <Typography sx={{ mt: 2.5, textAlign: "center", fontSize: 12.5, color: "var(--muted)" }}>
-            Demo kirish: <b>{DEFAULT_PHONE}</b> / <b>{DEFAULT_PASSWORD}</b>
-          </Typography>
+          {USE_MOCK && (
+            <Typography sx={{ mt: 2.5, textAlign: "center", fontSize: 12.5, color: "var(--muted)" }}>
+              Demo kirish: <b>{DEFAULT_PHONE}</b> / <b>{DEFAULT_PASSWORD}</b>
+            </Typography>
+          )}
 
           <Typography sx={{ mt: 1.5, textAlign: "center", fontSize: 14, color: "var(--muted)" }}>
             Markazingiz uchun CRM kerakmi?{" "}
