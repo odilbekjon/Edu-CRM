@@ -1,25 +1,12 @@
-import { Box } from "@mui/material";
-import { FromWhere } from "../../components/FromWhere/FromWhere";
-import { Sections } from "../../components/Sections/Sections";
+import { Box, Typography } from "@mui/material";
+import { LeadsBoard } from "./LeadsBoard";
+import { PAGE_PX } from "../Students/shared";
 
-export const Leads = () => {
-  return (
-    <Box
-      sx={{
-        
-        // height: "100vh",
-        backgroundColor: "transparent",
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
-      {/* FILTER BAR */}
-      <FromWhere />
-
-      {/* KANBAN BOARD */}
-      <Box  sx={{ flex: 1, p: 0, mt: 2, ml:2 }}>
-        <Sections />
-      </Box>
-    </Box>
-  );
-};
+export const Leads = () => (
+  <Box sx={{ p: PAGE_PX, bgcolor: "transparent", minHeight: "100%" }}>
+    <Typography variant="h5" fontWeight={700} color="var(--ink)" sx={{ fontSize: { xs: 22, sm: 26 }, mb: 2 }}>
+      Leads
+    </Typography>
+    <LeadsBoard />
+  </Box>
+);

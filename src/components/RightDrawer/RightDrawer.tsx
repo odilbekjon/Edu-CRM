@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { MdClose } from "react-icons/md";
 
 interface Props {
@@ -9,63 +9,76 @@ interface Props {
   children: ReactNode;
 }
 
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 /**
  * O'ng tomondan chiqadigan panel. Yopiq holatda butunlay yashiriladi (soya ham ko'rinmaydi),
- * Esc bosilganda va fonga bosilganda yopiladi.
+ * Esc bosilganda va fonga bosilganda yopiladi. Telefonda ekran kengligidan oshmaydi: `min(width, 100vw)`.
+ * Ochilganda fokus panelga o'tadi, Tab panel ichida aylanadi, yopilganda fokus avvalgi elementga qaytadi.
+ * Stillar src/index.css dagi `.rd-*` sinflarida.
  */
 export const RightDrawer = ({ open, onClose, title, width = 460, children }: Props) => {
+  const titleId = useId();
+  const panelRef = useRef<HTMLElement>(null);
+
+  // onClose ko'pincha har renderda yangi funksiya — listener qayta ulanmasligi uchun ref orqali chaqiramiz
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; });
+
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCloseRef.current(); };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const raf = requestAnimationFrame(() => panelRef.current?.focus({ preventScroll: true }));
+
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      cancelAnimationFrame(raf);
+      previouslyFocused?.focus?.({ preventScroll: true });
+    };
+  }, [open]);
+
+  const trapTab = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (e.key !== "Tab" || !panelRef.current) return;
+    const nodes = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
+    if (nodes.length === 0) return;
+    const first = nodes[0];
+    const last = nodes[nodes.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || active === panelRef.current)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
 
   return (
     <>
-      <div
-        onClick={onClose}
-        aria-hidden
-        style={{
-          position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", backdropFilter: "blur(2px)",
-          zIndex: 1200, opacity: open ? 1 : 0, visibility: open ? "visible" : "hidden",
-          transition: `opacity 0.25s, visibility 0s linear ${open ? "0s" : "0.25s"}`,
-        }}
-      />
+      <div className="rd-backdrop" data-open={open} onClick={onClose} aria-hidden />
       <aside
+        ref={panelRef}
+        className="rd-panel"
+        data-open={open}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby={titleId}
         aria-hidden={!open}
-        style={{
-          position: "fixed", top: 0, right: 0, width: `min(${width}px, 100vw)`, height: "100vh",
-          background: "var(--surface)", color: "var(--ink)", zIndex: 1300,
-          boxShadow: open ? "-12px 0 40px rgba(15,23,42,0.18)" : "none",
-          transform: open ? "translateX(0)" : "translateX(100%)",
-          visibility: open ? "visible" : "hidden",
-          transition: `transform 0.28s cubic-bezier(.4,0,.2,1), visibility 0s linear ${open ? "0s" : "0.28s"}`,
-          display: "flex", flexDirection: "column",
-        }}
+        tabIndex={-1}
+        onKeyDown={trapTab}
+        style={{ "--rd-width": `${width}px` } as CSSProperties}
       >
-        <div
-          style={{
-            display: "flex", alignItems: "center", justifyContent: "space-between",
-            padding: "18px 24px", borderBottom: "1px solid var(--border)", flexShrink: 0,
-          }}
-        >
-          <span style={{ fontSize: 18, fontWeight: 700, color: "var(--ink)" }}>{title}</span>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            style={{
-              cursor: "pointer", color: "var(--muted)", display: "flex", border: "none",
-              background: "none", padding: 6, borderRadius: 8,
-            }}
-          >
+        <div className="rd-head">
+          <h2 id={titleId} className="rd-title">{title}</h2>
+          <button type="button" className="rd-close" onClick={onClose} aria-label="Close">
             <MdClose size={22} />
           </button>
         </div>
-        <div style={{ flex: 1, overflowY: "auto", padding: 24 }}>{children}</div>
+        <div className="rd-body">{children}</div>
       </aside>
     </>
   );

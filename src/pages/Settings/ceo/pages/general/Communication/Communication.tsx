@@ -44,18 +44,18 @@ const Communication = () => {
   const [pmNickname, setPmNickname] = useState("3700");
 
   // Eskiz SMS
-  const [eskizEmail, setEskizEmail] = useState("yigitali.abdullaev@gmail.com");
-  const [eskizSecret, setEskizSecret] = useState("••••••••••••••••••••••••••••••••••••");
+  const [eskizEmail, setEskizEmail] = useState("");
+  const [eskizSecret, setEskizSecret] = useState("");
   const [eskizNickname, setEskizNickname] = useState("");
 
   return (
-    <Box sx={{ flex: 1, p: 5, maxWidth: 1200 }}>
+    <Box sx={{ flex: 1, p: { xs: 2, md: 5 }, maxWidth: 1200 }}>
       <Typography variant="h5" sx={{ fontWeight: 600, mb: 4, color: "var(--ink)" }}>
         Communication
       </Typography>
 
       {/* ── 2 cards side by side ── */}
-      <Box sx={{ display: "flex", gap: 3, alignItems: "flex-start", mb: 4 }}>
+      <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, gap: 3, alignItems: { md: "flex-start" }, mb: 4 }}>
 
         {/* PlayMobile SMS */}
         <FieldCard title="PlayMobile SMS">
@@ -150,7 +150,7 @@ const Communication = () => {
       </Box>
 
       {/* ── Save ── */}
-      <Button
+      <Button disabled title="Coming soon"
         variant="contained"
         sx={{
           background: "var(--primary)",

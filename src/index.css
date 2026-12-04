@@ -7,6 +7,8 @@
   --primary: #3b5bdb;
   --primary-dark: #2f49b5;
   --primary-tint: #eef2ff;
+  --primary-glow: rgba(59, 91, 219, 0.3);
+  --focus-ring: rgba(59, 91, 219, 0.18);
   --ink: #0f172a;
   --text: #334155;
   --muted: #64748b;
@@ -16,6 +18,13 @@
   --surface: #ffffff;
   --surface-2: #f8fafc;
   --header-bg: rgba(255, 255, 255, 0.88);
+  --overlay: rgba(15, 23, 42, 0.45);
+  --danger: #e5484d;
+  --danger-tint: #fdecec;
+  --success: #16a34a;
+  --success-tint: #e8f7ee;
+  --warning: #f59e0b;
+  --warning-tint: #fef3dc;
   --scroll-thumb: #cbd5e1;
   --scroll-thumb-hover: #94a3b8;
   --radius: 12px;
@@ -29,6 +38,8 @@
   --primary: #5c7cfa;
   --primary-dark: #4263eb;
   --primary-tint: #1e2a4d;
+  --primary-glow: rgba(92, 124, 250, 0.35);
+  --focus-ring: rgba(92, 124, 250, 0.32);
   --ink: #e9edf5;
   --text: #c5ccdb;
   --muted: #8893a8;
@@ -38,6 +49,13 @@
   --surface: #151b27;
   --surface-2: #1b2332;
   --header-bg: rgba(21, 27, 39, 0.85);
+  --overlay: rgba(2, 6, 14, 0.6);
+  --danger: #ff6b70;
+  --danger-tint: #3a1d22;
+  --success: #34d399;
+  --success-tint: #12301f;
+  --warning: #fbbf24;
+  --warning-tint: #3a2e10;
   --scroll-thumb: #35425c;
   --scroll-thumb-hover: #4a5a7a;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
@@ -47,6 +65,7 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
@@ -65,26 +84,54 @@ main {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-/* Yangi, ingichka scrollbar */
+/* Ingichka scrollbar (zamonaviy brauzerlar); eskilari uchun -webkit varianti */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
 }
-*::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+@supports not (scrollbar-width: thin) {
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb);
+    border-radius: 8px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: var(--scroll-thumb-hover);
+  }
 }
-*::-webkit-scrollbar-thumb {
-  background: var(--scroll-thumb);
-  border-radius: 8px;
+
+/* Scrollbarsiz gorizontal ro'yxatlar (masalan, BoldTabs) */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
-*::-webkit-scrollbar-thumb:hover {
-  background: var(--scroll-thumb-hover);
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 ::selection {
   background: var(--primary-tint);
   color: var(--primary-dark);
+}
+
+/* Klaviatura bilan yurganda fokus doim ko'rinsin (MUI o'z fokusini o'zi chizadi — u class bilan bekor qiladi) */
+:where(a, button, summary, [role="button"], [tabindex]:not([data-testid^="sentinel"])):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Teginishli qurilmalarda ikki marta bosib kattalashtirish va 300ms kechikishsiz */
+a,
+button,
+[role="button"],
+input,
+select,
+textarea,
+label {
+  touch-action: manipulation;
 }
 
 /* Native forma elementlari ham rejimga mos bo'lsin */
@@ -103,24 +150,533 @@ select option {
   color: var(--ink);
 }
 
-/* Sahifa almashganda yengil animatsiya */
+/* ───────── Ilova qobig'i ───────── */
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 2000;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+  transition: transform 0.15s;
+}
+.skip-link:focus {
+  transform: none;
+}
+
+/*
+ * Sahifa almashganda yengil paydo bo'lish. Faqat opacity: transform ishlatilmaydi — aks holda
+ * animatsiya davomida ichidagi position:fixed elementlar (drawer, modal) noto'g'ri joylashadi.
+ * Boshlang'ich qiymat 0 emas, shuning uchun sahifa "miltillab" ketmaydi; pointer-events'ga tegilmaydi.
+ */
 @keyframes page-in {
   from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.page-in {
+  animation: page-in 0.18s ease-out backwards;
+}
+
+@keyframes shell-drop {
+  from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(-6px);
   }
   to {
     opacity: 1;
     transform: none;
   }
 }
-.page-in {
-  /* "both" emas: yakunda transform qolsa, ichidagi fixed (drawer) elementlar noto'g'ri joylashadi */
-  animation: page-in 0.28s ease backwards;
+@keyframes shell-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
+/* ───────── Header: tugmalar, tanlagichlar, qidiruv ───────── */
+.shell-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 6px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.shell-iconbtn--wide {
+  width: auto;
+  min-width: 56px;
+  padding: 0 10px;
+}
+.shell-iconbtn[data-active="true"] {
+  background: var(--primary-tint);
+  color: var(--primary);
+}
+@media (hover: hover) {
+  .shell-iconbtn:hover {
+    background: var(--primary-tint);
+    color: var(--primary);
+  }
+}
+
+.shell-addbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--primary);
+  color: #fff;
+  cursor: pointer;
+  box-shadow: 0 4px 12px var(--primary-glow);
+  transition: background-color 0.15s;
+}
+@media (hover: hover) {
+  .shell-addbtn:hover {
+    background: var(--primary-dark);
+  }
+}
+
+.shell-branch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  height: 40px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.shell-branch__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shell-branch svg {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform 0.2s;
+}
+.shell-branch[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+@media (hover: hover) {
+  .shell-branch:hover {
+    background: var(--primary-tint);
+  }
+}
+@media (max-width: 599px) {
+  .shell-branch {
+    gap: 2px;
+    padding: 0 6px 0 10px;
+  }
+}
+
+.shell-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  z-index: 500;
+  max-height: calc(100vh - 90px);
+  max-height: calc(100dvh - 90px);
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-md);
+  animation: shell-drop 0.15s ease;
+}
+/* Telefon/planshetda ochiluvchi ro'yxat headerning ostida butun kenglikda chiqadi */
+.shell-dropdown[data-sheet="true"] {
+  top: calc(100% + 4px);
+  left: 8px;
+  right: 8px;
+}
+
+.shell-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.shell-row:hover,
+.shell-row:focus-visible {
+  background: var(--bg);
+}
+.shell-row:focus-visible {
+  outline-offset: -2px;
+}
+.shell-row[data-selected="true"] {
+  background: var(--primary-tint);
+  color: var(--primary);
+  font-weight: 600;
+}
+.shell-row--stack {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.shell-row__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.shell-row__sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+.shell-empty {
+  padding: 14px 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.shell-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--bg);
+  transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+.shell-search:focus-within {
+  background: var(--surface);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+.shell-search__input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+.shell-search-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 14px;
+  background: var(--surface);
+}
+@media (max-width: 599px) {
+  /* iOS Safari 16px'dan kichik maydonga fokus berilganda sahifani kattalashtirib yuboradi */
+  .shell-search__input {
+    font-size: 16px;
+  }
+}
+
+.shell-user {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 6px 4px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.shell-user[data-compact="true"] {
+  min-width: 40px;
+  min-height: 40px;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 50%;
+}
+@media (hover: hover) {
+  .shell-user:hover {
+    background: var(--bg);
+  }
+}
+.shell-user__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+  max-width: 150px;
+}
+.shell-user__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.shell-user__role {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: capitalize;
+}
+
+/* ───────── Header drawerlaridagi formalar ───────── */
+.shell-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.shell-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.shell-input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+@media (max-width: 599px) {
+  .shell-input {
+    font-size: 16px;
+  }
+}
+.shell-submit {
+  min-height: 44px;
+  padding: 12px 28px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--primary);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, opacity 0.15s;
+}
+.shell-submit:hover:not(:disabled) {
+  background: var(--primary-dark);
+}
+.shell-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+@media (max-width: 599px) {
+  .shell-submit {
+    width: 100%;
+  }
+}
+.shell-link-btn {
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.shell-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--primary-tint);
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.shell-badge[data-negative="true"] {
+  background: var(--danger-tint);
+  color: var(--danger);
+}
+.shell-radio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.shell-radio input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+
+/* ───────── Sidebar submenyu paneli ───────── */
+.shell-submenu {
+  animation: shell-slide-in 0.2s ease;
+}
+
+/* ───────── RightDrawer ───────── */
+.rd-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: var(--overlay);
+  backdrop-filter: blur(2px);
+  opacity: 0;
+  visibility: hidden;
+  touch-action: none;
+  transition: opacity 0.25s, visibility 0s linear 0.25s;
+}
+.rd-backdrop[data-open="true"] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.25s, visibility 0s;
+}
+.rd-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1300;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--rd-width, 460px), 100vw);
+  background: var(--surface);
+  color: var(--ink);
+  outline: none;
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.28s;
+}
+.rd-panel[data-open="true"] {
+  transform: none;
+  visibility: visible;
+  box-shadow: var(--shadow-md);
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s;
+}
+.rd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  gap: 12px;
+  padding: 12px 12px 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.rd-title {
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.rd-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .rd-close:hover {
+    background: var(--bg);
+    color: var(--ink);
+  }
+}
+.rd-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+@media (min-width: 600px) {
+  .rd-head {
+    padding: 14px 18px 14px 24px;
+  }
+  .rd-body {
+    padding: 24px;
+  }
+}
+/* Harakatni kamaytirish sozlamasi yoqilgan bo'lsa animatsiyalar o'chadi (fayl oxirida — yuqoridagi qoidalardan keyin) */
 @media (prefers-reduced-motion: reduce) {
-  .page-in {
+  .page-in,
+  .shell-dropdown,
+  .shell-submenu {
     animation: none;
+  }
+  .rd-backdrop,
+  .rd-panel,
+  .skip-link {
+    transition-duration: 0s;
   }
 }

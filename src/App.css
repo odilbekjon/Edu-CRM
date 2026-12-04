@@ -1,7 +1,7 @@
+/*
+ * Gorizontal scroll chiqib qolishidan himoya (faqat html'da).
+ * body'ga ham overflow berilsa, body alohida scroll konteyneriga aylanib, position:sticky buziladi.
+ */
 html {
-    overflow-x: hidden;
-}
-
-body {
-    overflow-x: hidden;
+  overflow-x: hidden;
 }

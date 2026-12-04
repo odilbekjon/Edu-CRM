@@ -1,501 +1,291 @@
-// src/pages/Staff.tsx
-
-import { useState, useRef } from "react";
-import {
-  Box,
-  Typography,
-  Button,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Paper,
-  Drawer,
-  TextField,
-  Checkbox,
-  FormControlLabel,
-  Radio,
-  RadioGroup,
-  IconButton,
-  InputAdornment,
-  Divider,
-} from "@mui/material";
-import {
-  MdOutlineEmail,
-  MdDeleteOutline,
-  MdClose,
-  MdCloudUpload,
-  MdCalendarToday,
-} from "react-icons/md";
-import { HiEye, HiEyeOff } from "react-icons/hi";
-import { usersApi, formatPhone, type Role } from "../../../../../api";
+import { useMemo, useState } from "react";
+import { FiCopy, FiEdit2, FiPlus, FiTrash2 } from "react-icons/fi";
+import { Dialog, DialogActions, DialogContent, DialogTitle } from "@mui/material";
+import { usersApi, formatPhone, phoneDigits, type ApiUser, type Role } from "../../../../../api";
+import { RightDrawer } from "../../../../../components/RightDrawer";
 import { useData } from "../../../../../Context/DataContext";
 import { useAuth } from "../../../../../Context/AuthContext";
-import { SendSmsModal } from "../../../../../components/SendSmsModal";
-
-// ---------- Types ----------
-interface StaffMember {
-  id: number;
-  name: string;
-  roles: string[];
-  jobTitle: string;
-  phone: string;
-}
+import { useToast } from "../../../../../Context/ToastContext";
+import { tr } from "../../../../../i18n";
+import { BTN_GHOST, BTN_PRIMARY, CARD_CLS } from "../../../../Finance/lib";
+import { EmptyCell, Field, LoadState, SelectInput, TextInput } from "../../../../Finance/ui";
 
 // Backend rollari <-> ekrandagi nomlar
 const ROLE_LABEL: Record<Role, string> = {
   ceo: "CEO", admin: "Administrator", manager: "Manager", accountant: "Cashier", teacher: "Teacher",
 };
-const LABEL_TO_ROLE: Record<string, Role> = {
-  "CEO": "ceo",
-  "Branch Director": "admin",
-  "Administrator": "admin",
-  "Administrator2": "manager",
-  "Limited Administrator": "manager",
-  "Teacher": "teacher",
-  "Marketer": "manager",
-  "Cashier": "accountant",
-};
+const ROLE_ORDER: Role[] = ["ceo", "admin", "manager", "accountant", "teacher"];
 
-// ---------- Constants ----------
-const rolesList = [
-  "CEO",
-  "Branch Director",
-  "Administrator",
-  "Administrator2",
-  "Limited Administrator",
-  "Teacher",
-  "Marketer",
-  "Cashier",
-];
-
-interface NewStaffForm {
+interface StaffForm {
   name: string;
   phone: string;
   password: string;
-  jobTitle: string;
-  roles: string[];
+  role: Role | "";
+  branchId: string;
   dateOfBirth: string;
-  gender: string;
-  photo: string;
+  gender: "" | "Male" | "Female";
+  active: boolean;
 }
 
-const defaultForm: NewStaffForm = {
-  name: "",
-  phone: "",
-  password: "",
-  jobTitle: "",
-  roles: [],
-  dateOfBirth: "",
-  gender: "",
-  photo: "",
-};
+const emptyForm: StaffForm = { name: "", phone: "", password: "", role: "", branchId: "", dateOfBirth: "", gender: "", active: true };
 
-// ---------- Component ----------
+type Errors = Partial<Record<"name" | "phone" | "password" | "role", string>>;
+
+const th = "px-4 py-3 text-left text-xs font-semibold text-muted uppercase tracking-wide whitespace-nowrap";
+
 export const Staff = () => {
-  const { staff: apiStaff, mutate, branches } = useData();
+  const { staff, groups, mutate, branches, loading, loadError, refresh } = useData();
   const { user: me } = useAuth();
-  const staff: StaffMember[] = apiStaff.map((u) => ({
-    id: u.id,
-    name: u.fullName,
-    roles: [ROLE_LABEL[u.role]],
-    jobTitle: u.branch?.name ?? "",
-    phone: formatPhone(u.phone),
-  }));
+  const { toast } = useToast();
+
+  const isCeo = me?.role === "ceo";
+  const canDelete = me?.role === "ceo" || me?.role === "admin";
+  // CEO/admin rolini faqat CEO bera oladi (server ham shuni talab qiladi)
+  const allowedRoles = useMemo(() => ROLE_ORDER.filter((r) => isCeo || (r !== "ceo" && r !== "admin")), [isCeo]);
+
   const [saving, setSaving] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [form, setForm] = useState<NewStaffForm>(defaultForm);
-  const [showPassword, setShowPassword] = useState(false);
-  const [fileName, setFileName] = useState("");
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [editing, setEditing] = useState<ApiUser | null>(null);
+  const [form, setForm] = useState<StaffForm>(emptyForm);
+  const [errors, setErrors] = useState<Errors>({});
+  const [created, setCreated] = useState<{ name: string; phone: string; password: string } | null>(null);
 
-  // SMS modal state
-  const [smsOpen, setSmsOpen] = useState(false);
-  const [, setSmsMember] = useState<StaffMember | null>(null);
-
-  // ---------- Handlers ----------
-  const handleDelete = async (id: number) => {
-    if (!window.confirm("Bu xodimni o'chirasizmi?")) return;
-    await mutate(() => usersApi.remove(id), "Xodim o'chirildi");
+  const set = <K extends keyof StaffForm>(k: K, v: StaffForm[K]) => {
+    setForm((f) => ({ ...f, [k]: v }));
+    if (k in errors) setErrors((e) => ({ ...e, [k]: undefined }));
   };
 
-  // Backendda bitta xodim — bitta rol
-  const handleRoleToggle = (role: string) => {
-    setForm((prev) => ({ ...prev, roles: prev.roles.includes(role) ? [] : [role] }));
+  const openAdd = () => {
+    setEditing(null);
+    setForm(emptyForm);
+    setErrors({});
+    setDrawerOpen(true);
   };
 
-  const handleSubmit = async () => {
-    if (!form.name.trim() || form.roles.length === 0) return;
+  const openEdit = (u: ApiUser) => {
+    setEditing(u);
+    setForm({
+      name: u.fullName, phone: u.phone, password: "", role: u.role, branchId: u.branchId ? String(u.branchId) : "",
+      dateOfBirth: u.dob ?? "", gender: u.gender === "Male" || u.gender === "Female" ? u.gender : "", active: u.active,
+    });
+    setErrors({});
+    setDrawerOpen(true);
+  };
+
+  const canEditRow = (u: ApiUser) => isCeo || (u.role !== "ceo" && u.role !== "admin");
+  const canDeleteRow = (u: ApiUser) => canDelete && u.id !== me?.id && u.role !== "ceo";
+
+  const handleDelete = async (u: ApiUser) => {
+    if (!window.confirm(tr("Bu xodimni o'chirasizmi?"))) return;
+    await mutate(() => usersApi.remove(u.id), "Xodim o'chirildi");
+  };
+
+  const validate = (): Errors => {
+    const next: Errors = {};
+    if (form.name.trim().length < 2) next.name = "Name must be at least 2 characters";
+    if (phoneDigits(form.phone).length !== 9) next.phone = "Phone number must be 9 digits";
+    if (!form.role) next.role = "Select a role";
+    if (form.password && form.password.length < 4) next.password = "Password must be at least 4 characters";
+    if (editing && form.role && editing.role === "teacher" && form.role !== "teacher" && groups.some((g) => g.teacherId === editing.id)) {
+      next.role = "This teacher has groups. Move the groups to another teacher first.";
+    }
+    return next;
+  };
+
+  const handleSubmit = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const next = validate();
+    setErrors(next);
+    if (Object.keys(next).length) return;
+
     setSaving(true);
-    const ok = await mutate(
-      () =>
-        usersApi.create({
-          fullName: form.name.trim(),
-          phone: form.phone,
-          ...(form.password && { password: form.password }),
-          role: LABEL_TO_ROLE[form.roles[0]] ?? "manager",
-          ...(form.dateOfBirth && { dob: form.dateOfBirth }),
-          ...(form.gender && { gender: form.gender === "female" ? "Female" : "Male" }),
-          ...(branches[0] && { branchId: branches[0].id }),
-        }),
-      "Xodim qo'shildi",
-    );
+    const box: { password?: string } = {};
+    const payload: Record<string, unknown> = {
+      fullName: form.name.trim(),
+      phone: phoneDigits(form.phone),
+      role: form.role,
+      branchId: form.branchId ? Number(form.branchId) : null,
+      dob: form.dateOfBirth || null,
+      gender: form.gender || null,
+    };
+    if (form.password) payload.password = form.password;
+
+    const ok = editing
+      ? await mutate(() => usersApi.update(editing.id, { ...payload, active: form.active }), "Xodim yangilandi")
+      : await mutate(async () => {
+          const u = await usersApi.create(payload);
+          box.password = u.temporaryPassword;
+        }, "Xodim qo'shildi");
     setSaving(false);
-    if (ok) {
-      setForm(defaultForm);
-      setFileName("");
-      setDrawerOpen(false);
+    if (!ok) return;
+    setDrawerOpen(false);
+    // Parol kiritilmagan bo'lsa server vaqtinchalik parol yaratadi — uni faqat bir marta ko'rsatamiz
+    if (box.password) setCreated({ name: form.name.trim(), phone: phoneDigits(form.phone), password: box.password });
+  };
+
+  const copyPassword = async () => {
+    if (!created) return;
+    try {
+      await navigator.clipboard.writeText(created.password);
+      toast("Nusxalandi", "success");
+    } catch {
+      toast("Nusxalab bo'lmadi", "error");
     }
   };
 
-  const handleOpenSms = (member: StaffMember) => {
-    setSmsMember(member);
-    setSmsOpen(true);
-  };
-
   return (
-    <Box sx={{ p: 3, bgcolor: "transparent", minHeight: "100%" }}>
-      {/* Header */}
-      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 3 }}>
-        <Typography variant="h5" fontWeight={500}>
-          Staff
-        </Typography>
-        <Box sx={{ display: "flex", gap: 1.5 }}>
-          <Button
-            variant="contained"
-            onClick={() => setDrawerOpen(true)}
-            sx={{
-              bgcolor: "var(--primary)",
-              borderRadius: 5,
-              px: 3,
-              fontWeight: 700,
-              fontSize: 13,
-              letterSpacing: 1,
-              "&:hover": { bgcolor: "var(--primary)" },
-            }}
-          >
-            ADD NEW
-          </Button>
-          <Button
-            variant="outlined"
-            startIcon={<MdCloudUpload />}
-            sx={{
-              borderRadius: 5,
-              px: 2.5,
-              fontSize: 13,
-              textTransform: "none",
-              borderColor: "var(--border-strong)",
-              color: "var(--text)",
-              "&:hover": { borderColor: "#aaa" },
-            }}
-          >
-            Import
-          </Button>
-        </Box>
-      </Box>
+    <div className="p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h1 className="text-xl sm:text-2xl font-semibold text-ink">Staff</h1>
+        <button type="button" onClick={openAdd} className={BTN_PRIMARY + " !rounded-full !px-6 !py-2 !text-sm uppercase tracking-wide"}>
+          <FiPlus size={15} /> <span>Add new</span>
+        </button>
+      </div>
 
-      {/* Table */}
-      <TableContainer component={Paper} elevation={0} sx={{ borderRadius: 2 }}>
-        <Table>
-          <TableHead>
-            <TableRow>
-              {["id", "Name", "Role", "Branch", "Phone", "Actions"].map((col) => (
-                <TableCell
-                  key={col}
-                  align={col === "Actions" ? "right" : "left"}
-                  sx={{
-                    fontWeight: 600,
-                    fontSize: 13,
-                    color: "var(--text)",
-                    borderBottom: "1px solid var(--border)",
-                  }}
-                >
-                  {col}
-                </TableCell>
+      <LoadState loading={loading} error={loadError} onRetry={() => void refresh()} hasData={staff.length > 0} />
+
+      <div className={`${CARD_CLS} overflow-hidden`}>
+        <div className="overflow-x-auto">
+          <table className="min-w-[620px] w-full text-sm">
+            <thead>
+              <tr className="border-b border-line bg-surface2">
+                <th className={th + " w-16"}>id</th>
+                <th className={th}>Name</th>
+                <th className={th}>Role</th>
+                <th className={th}>Branch</th>
+                <th className={th}>Phone</th>
+                <th className={th + " text-right"}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {staff.map((u) => (
+                <tr key={u.id} className="border-b border-line last:border-0 hover:bg-surface2 transition-colors text-body">
+                  <td className="px-4 py-3 text-muted">{u.id}</td>
+                  <td className="px-4 py-3 text-ink font-medium">
+                    {u.fullName}
+                    {!u.active && <span className="ml-2 text-[11px] font-normal text-muted">(inactive)</span>}
+                  </td>
+                  <td className="px-4 py-3">{ROLE_LABEL[u.role]}</td>
+                  <td className="px-4 py-3">{u.branch?.name ?? "—"}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">{formatPhone(u.phone)}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex justify-end gap-1">
+                      {canEditRow(u) && (
+                        <button type="button" title="Edit" aria-label="Edit" onClick={() => openEdit(u)} className="p-2 rounded text-[color:var(--primary)] hover:bg-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--primary)]">
+                          <FiEdit2 size={17} />
+                        </button>
+                      )}
+                      {canDeleteRow(u) && (
+                        <button type="button" title="Delete" aria-label="Delete" onClick={() => handleDelete(u)} className="p-2 rounded text-red-500 hover:bg-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400">
+                          <FiTrash2 size={17} />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
               ))}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {staff.map((member) => (
-              <TableRow key={member.id} sx={{ "&:hover": { bgcolor: "var(--surface-2)" } }}>
-                <TableCell sx={{ fontSize: 13, color: "var(--text)", verticalAlign: "top", pt: 2 }}>
-                  {member.id}
-                </TableCell>
-                <TableCell sx={{ fontSize: 14, verticalAlign: "top", pt: 2 }}>
-                  {member.name}
-                </TableCell>
-                <TableCell sx={{ verticalAlign: "top", pt: 2 }}>
-                  {member.roles.map((role) => (
-                    <Typography key={role} fontSize={13} color="var(--text)" lineHeight={1.8}>
-                      {role}
-                    </Typography>
-                  ))}
-                </TableCell>
-                <TableCell sx={{ fontSize: 13, color: "var(--text)", verticalAlign: "top", pt: 2 }}>
-                  {member.jobTitle}
-                </TableCell>
-                <TableCell sx={{ fontSize: 13, verticalAlign: "top", pt: 2 }}>
-                  {member.phone}
-                </TableCell>
-                <TableCell align="right" sx={{ verticalAlign: "top", pt: 1.5 }}>
-                  <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 0.5 }}>
-                    {/* SMS button */}
-                    <IconButton
-                      size="small"
-                      sx={{ color: "#f0a500" }}
-                      onClick={() => handleOpenSms(member)}
-                    >
-                      <MdOutlineEmail size={20} />
-                    </IconButton>
-                    {/* O'zingizni va CEO ni o'chirib bo'lmaydi */}
-                    {me?.role !== "teacher" && member.id !== me?.id && !member.roles.includes("CEO") && (
-                      <IconButton
-                        size="small"
-                        sx={{ color: "#e53935" }}
-                        onClick={() => handleDelete(member.id)}
-                      >
-                        <MdDeleteOutline size={20} />
-                      </IconButton>
-                    )}
-                  </Box>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
+              {staff.length === 0 && !loading && <EmptyCell cols={6} text="No Data" />}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
-      {/* Add New Staff Drawer */}
-      <Drawer
-        anchor="right"
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        PaperProps={{ sx: { width: 380, p: 0 } }}
-      >
-        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", px: 3, py: 2.5 }}>
-          <Typography fontWeight={600} fontSize={17}>
-            Add New Staff
-          </Typography>
-          <IconButton size="small" onClick={() => setDrawerOpen(false)}>
-            <MdClose size={20} />
-          </IconButton>
-        </Box>
-        <Divider />
+      {/* Add / edit staff drawer */}
+      <RightDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} title={editing ? "Edit staff" : "Add New Staff"} width={400}>
+        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+          <Field label="Name" required error={errors.name}>
+            <TextInput value={form.name} onChange={(v) => set("name", v)} invalid={!!errors.name} />
+          </Field>
 
-        <Box sx={{ px: 3, py: 2, overflowY: "auto", flex: 1 }}>
-          {/* Name */}
-          <Box mb={2}>
-            <Typography fontSize={13} mb={0.5}>Name</Typography>
-            <TextField
-              fullWidth size="small"
-              value={form.name}
-              onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-            />
-          </Box>
-
-          {/* Phone */}
-          <Box mb={2}>
-            <Typography fontSize={13} mb={0.5}>Phone</Typography>
-            <Box sx={{ display: "flex" }}>
-              <Box
-                sx={{
-                  border: "1px solid var(--border-strong)",
-                  borderRight: "none",
-                  borderRadius: "4px 0 0 4px",
-                  px: 1.5,
-                  display: "flex",
-                  alignItems: "center",
-                  bgcolor: "var(--surface)",
-                  fontSize: 13,
-                  color: "var(--text)",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                +998
-              </Box>
-              <TextField
-                fullWidth size="small"
-                value={form.phone}
-                onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
-                sx={{
-                  "& .MuiOutlinedInput-root": {
-                    borderRadius: "0 4px 4px 0",
-                    bgcolor: "var(--primary-tint)",
-                  },
-                }}
-              />
-            </Box>
-          </Box>
-
-          {/* Password */}
-          <Box mb={2}>
-            <Typography fontSize={13} mb={0.5}>Password</Typography>
-            <TextField
-              fullWidth size="small"
-              type={showPassword ? "text" : "password"}
-              value={form.password}
-              onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
-              sx={{ "& .MuiOutlinedInput-root": { bgcolor: "var(--primary-tint)" } }}
-              InputProps={{
-                endAdornment: (
-                  <InputAdornment position="end">
-                    <IconButton size="small" onClick={() => setShowPassword((v) => !v)}>
-                      {showPassword ? <HiEye size={18} /> : <HiEyeOff size={18} />}
-                    </IconButton>
-                  </InputAdornment>
-                ),
-              }}
-            />
-          </Box>
-
-          {/* Job title */}
-          <Box mb={2}>
-            <Typography fontSize={13} mb={0.5}>Job title</Typography>
-            <TextField
-              fullWidth size="small"
-              value={form.jobTitle}
-              onChange={(e) => setForm((p) => ({ ...p, jobTitle: e.target.value }))}
-            />
-          </Box>
-
-          {/* Role */}
-          <Box mb={2}>
-            <Typography fontSize={13} mb={0.5}>Role</Typography>
-            <Box sx={{ display: "flex", flexWrap: "wrap" }}>
-              {rolesList.map((role) => (
-                <FormControlLabel
-                  key={role}
-                  control={
-                    <Checkbox
-                      size="small"
-                      checked={form.roles.includes(role)}
-                      onChange={() => handleRoleToggle(role)}
-                      sx={{ py: 0.3 }}
-                    />
-                  }
-                  label={<Typography fontSize={13}>{role}</Typography>}
-                  sx={{ width: "50%", m: 0 }}
-                />
-              ))}
-            </Box>
-          </Box>
-
-          {/* Date of birth */}
-          <Box mb={2}>
-            <Typography fontSize={13} mb={0.5}>Date of birth</Typography>
-            <TextField
-              fullWidth size="small"
-              type="date"
-              value={form.dateOfBirth}
-              onChange={(e) => setForm((p) => ({ ...p, dateOfBirth: e.target.value }))}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <MdCalendarToday size={16} color="var(--muted)" />
-                  </InputAdornment>
-                ),
-              }}
-              sx={{
-                "& .MuiOutlinedInput-root": { bgcolor: "var(--surface-2)" },
-                "& input::-webkit-calendar-picker-indicator": { opacity: 0, width: 0 },
-              }}
-            />
-          </Box>
-
-          {/* Gender */}
-          <Box mb={2}>
-            <Typography fontSize={13} mb={0.5}>Gender</Typography>
-            <RadioGroup
-              row
-              value={form.gender}
-              onChange={(e) => setForm((p) => ({ ...p, gender: e.target.value }))}
-            >
-              <FormControlLabel value="male" control={<Radio size="small" />} label={<Typography fontSize={13}>Male</Typography>} />
-              <FormControlLabel value="female" control={<Radio size="small" />} label={<Typography fontSize={13}>Female</Typography>} />
-            </RadioGroup>
-          </Box>
-
-          {/* Photo */}
-          <Box mb={3}>
-            <Typography fontSize={13} mb={0.5}>Photo</Typography>
-            <Box sx={{ display: "flex" }}>
-              <Box
-                sx={{
-                  flex: 1,
-                  border: "1px solid var(--border-strong)",
-                  borderRight: "none",
-                  borderRadius: "4px 0 0 4px",
-                  px: 1.5,
-                  py: 0.8,
-                  fontSize: 13,
-                  color: fileName ? "var(--text)" : "var(--muted)",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                  bgcolor: "var(--surface)",
-                }}
-              >
-                {fileName || "No file chosen"}
-              </Box>
-              <Button
-                variant="outlined"
-                size="small"
-                onClick={() => fileInputRef.current?.click()}
-                sx={{
-                  borderRadius: "0 4px 4px 0",
-                  textTransform: "none",
-                  fontSize: 13,
-                  px: 2,
-                  borderColor: "var(--border-strong)",
-                  color: "var(--text)",
-                  minWidth: 85,
-                }}
-              >
-                Browse
-              </Button>
+          <Field label="Phone" required error={errors.phone}>
+            <div className="flex">
+              <span className="inline-flex items-center rounded-l-md border border-r-0 border-line bg-surface2 px-2.5 text-xs text-body">+998</span>
               <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={(e) => {
-                  if (e.target.files?.[0]) setFileName(e.target.files[0].name);
-                }}
+                type="tel"
+                inputMode="numeric"
+                value={form.phone}
+                aria-label="Phone"
+                aria-invalid={!!errors.phone || undefined}
+                onChange={(e) => set("phone", phoneDigits(e.target.value).slice(0, 9))}
+                placeholder="90 123 45 67"
+                className={`min-w-0 flex-1 rounded-r-md border bg-surface px-2.5 py-[7px] text-xs text-body focus:outline-none focus:border-[color:var(--primary)] ${errors.phone ? "border-red-400" : "border-line"}`}
               />
-            </Box>
-          </Box>
+            </div>
+          </Field>
 
-          {/* Submit */}
-          <Button
-            fullWidth
-            variant="contained"
-            onClick={handleSubmit}
-            disabled={saving}
-            sx={{
-              bgcolor: "var(--primary)",
-              borderRadius: 5,
-              textTransform: "none",
-              fontWeight: 600,
-              fontSize: 15,
-              py: 1,
-              "&:hover": { bgcolor: "var(--primary-dark)" },
-            }}
-          >
-            Submit
-          </Button>
-        </Box>
-      </Drawer>
+          <Field label="Password" error={errors.password}>
+            <TextInput value={form.password} onChange={(v) => set("password", v)} placeholder={editing ? "Leave empty to keep" : "Leave empty to generate"} invalid={!!errors.password} />
+          </Field>
 
-      {/* SMS Modal — reusable */}
-      <SendSmsModal
-        open={smsOpen}
-        onClose={() => { setSmsOpen(false); setSmsMember(null); }}
-        selectedCount={1}
-        recipientLabel="staff"
-        sender="3700"
-      />
-    </Box>
+          <Field label="Branch">
+            <SelectInput value={form.branchId} onChange={(v) => set("branchId", v)} options={branches.map((b) => ({ value: String(b.id), label: b.name }))} placeholder="No branch" />
+          </Field>
+
+          <fieldset>
+            <legend className="block text-[11px] text-muted font-medium mb-1">Role <span className="text-red-500">*</span></legend>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2 mt-1">
+              {allowedRoles.map((r) => (
+                <label key={r} className="flex items-center gap-2 text-sm text-body cursor-pointer">
+                  <input type="radio" name="staff-role" value={r} checked={form.role === r} onChange={() => set("role", r)} className="accent-[color:var(--primary)]" />
+                  {ROLE_LABEL[r]}
+                </label>
+              ))}
+            </div>
+            {errors.role && <span className="block text-[11px] text-red-500 mt-1">{errors.role}</span>}
+          </fieldset>
+
+          <Field label="Date of birth">
+            <TextInput type="date" value={form.dateOfBirth} onChange={(v) => set("dateOfBirth", v)} max={new Date().toISOString().slice(0, 10)} />
+          </Field>
+
+          <fieldset>
+            <legend className="block text-[11px] text-muted font-medium mb-1">Gender</legend>
+            <div className="flex gap-5 mt-1">
+              {(["Male", "Female"] as const).map((g) => (
+                <label key={g} className="flex items-center gap-2 text-sm text-body cursor-pointer">
+                  <input type="radio" name="staff-gender" checked={form.gender === g} onChange={() => set("gender", g)} className="accent-[color:var(--primary)]" />
+                  {g}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          {editing && editing.id !== me?.id && (
+            <label className="flex items-center gap-2 text-sm text-body cursor-pointer">
+              <input type="checkbox" checked={form.active} onChange={(e) => set("active", e.target.checked)} className="w-4 h-4 accent-[color:var(--primary)]" />
+              <span>Active</span>
+            </label>
+          )}
+
+          <div className="flex gap-2 pt-1">
+            <button type="submit" disabled={saving} className={BTN_PRIMARY + " flex-1 !rounded-full !py-2.5 !text-sm"}>Submit</button>
+            <button type="button" onClick={() => setDrawerOpen(false)} className={BTN_GHOST + " !rounded-full !py-2.5 !text-sm"}>Cancel</button>
+          </div>
+        </form>
+      </RightDrawer>
+
+      {/* Vaqtinchalik parol — faqat bir marta ko'rsatiladi */}
+      <Dialog open={!!created} onClose={() => setCreated(null)} PaperProps={{ sx: { width: "min(420px, calc(100% - 32px))", m: 2 } }}>
+        <DialogTitle sx={{ fontSize: 17, fontWeight: 600 }}>Temporary password</DialogTitle>
+        <DialogContent>
+          <p className="text-sm text-body mb-3">
+            <span>Give this password to</span> <strong className="text-ink">{created?.name}</strong>
+            <span>. It will not be shown again.</span>
+          </p>
+          <div className="flex items-center gap-2 rounded-md border border-line bg-surface2 px-3 py-2">
+            <code className="flex-1 text-base font-semibold tracking-wider text-ink break-all" data-no-translate>{created?.password}</code>
+            <button type="button" onClick={copyPassword} aria-label="Copy" title="Copy" className="p-1.5 rounded text-muted hover:text-ink hover:bg-surface">
+              <FiCopy size={16} />
+            </button>
+          </div>
+          <p className="text-xs text-muted mt-3">
+            <span>Login phone:</span> <span data-no-translate>{created ? formatPhone(created.phone) : ""}</span>
+          </p>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <button type="button" onClick={() => setCreated(null)} className={BTN_PRIMARY + " !text-sm !py-2 !px-6"}>OK</button>
+        </DialogActions>
+      </Dialog>
+    </div>
   );
 };

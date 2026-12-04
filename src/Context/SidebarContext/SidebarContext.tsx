@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 
 // ─── Submenu paths that have children ────────────────────────────────────────
@@ -37,13 +37,12 @@ export const SidebarProvider = ({ children }: ProviderProps) => {
     return SUBMENU_PATHS.find((p) => pathname.startsWith(p)) ?? null;
   });
 
-  const toggleSubmenu = (path: string) => {
+  const toggleSubmenu = useCallback((path: string) => {
     setOpenSubmenu((prev) => (prev === path ? null : path));
-  };
+  }, []);
 
-  return (
-    <SidebarContext.Provider value={{ openSubmenu, setOpenSubmenu, toggleSubmenu }}>
-      {children}
-    </SidebarContext.Provider>
-  );
+  // Qiymat har renderda yangilanmasin (iste'molchilar keraksiz qayta chizilmasin)
+  const value = useMemo(() => ({ openSubmenu, setOpenSubmenu, toggleSubmenu }), [openSubmenu, toggleSubmenu]);
+
+  return <SidebarContext.Provider value={value}>{children}</SidebarContext.Provider>;
 };

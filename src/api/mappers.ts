@@ -2,15 +2,17 @@ import type { Course, FlatStudent, Group, Student, Teacher } from "../types/crm"
 import type { ApiCourse, ApiGroup, ApiStudent, ApiUser } from "./types";
 
 /** 9 raqamli telefon: "939866676" -> "93 986 66 76" */
-export const formatPhone = (p: string): string => {
-  const d = p.replace(/\D/g, "");
-  return d.length === 9 ? `${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5, 7)} ${d.slice(7)}` : p;
+export const formatPhone = (p: string | null | undefined): string => {
+  const raw = p ?? "";
+  const d = raw.replace(/\D/g, "");
+  return d.length === 9 ? `${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5, 7)} ${d.slice(7)}` : raw;
 };
 
 /** O'quvchi telefoni: "939866676" -> "(93) 986-66-76" */
-export const formatStudentPhone = (p: string): string => {
-  const d = p.replace(/\D/g, "");
-  return d.length === 9 ? `(${d.slice(0, 2)}) ${d.slice(2, 5)}-${d.slice(5, 7)}-${d.slice(7)}` : p;
+export const formatStudentPhone = (p: string | null | undefined): string => {
+  const raw = p ?? "";
+  const d = raw.replace(/\D/g, "");
+  return d.length === 9 ? `(${d.slice(0, 2)}) ${d.slice(2, 5)}-${d.slice(5, 7)}-${d.slice(7)}` : raw;
 };
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -29,7 +31,7 @@ export function toGroup(g: ApiGroup): Group {
     room: g.room?.name ?? "",
     roomCapacity: g.room?.capacity,
     studentCount: g.studentCount,
-    students: g.students.map(
+    students: (g.students ?? []).map(
       (s): Student => ({
         id: s.id,
         name: s.fullName,
@@ -76,7 +78,7 @@ export function toFlatStudents(groups: ApiGroup[], students: ApiStudent[]): Flat
   const rows: FlatStudent[] = [];
 
   for (const g of groups) {
-    for (const gs of g.students) {
+    for (const gs of g.students ?? []) {
       const s = byId.get(gs.id);
       if (!s || !gs.enrolled) continue; // ko'rinmaydigan yoki guruhdan chiqarilgan o'quvchi
       seen.add(s.id);
@@ -150,7 +152,7 @@ export function toCourse(c: ApiCourse): Course {
     courseDuration: c.courseDuration,
     description: c.description,
     students: c.students,
-    groups: c.groups.map((g) => ({
+    groups: (c.groups ?? []).map((g) => ({
       id: g.id,
       tag: g.name,
       teacher: g.teacher.fullName,

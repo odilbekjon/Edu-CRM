@@ -6,6 +6,9 @@ import { FiEdit2 } from "react-icons/fi";
 import { RiDeleteBin6Line } from "react-icons/ri";
 import { MdAdd } from "react-icons/md";
 import { useNavigate } from "react-router-dom";
+import { tr } from "../../../../../i18n";
+import { PreviewNotice } from "../../../common";
+import { useLocalList } from "../../../useLocalList";
 
 interface Blog {
   id: number;
@@ -13,11 +16,9 @@ interface Blog {
   content: string;
 }
 
-const initialBlogs: Blog[] = [];
-
 export const WhatsNew = () => {
   const navigate = useNavigate();
-  const [blogs, setBlogs] = useState<Blog[]>(initialBlogs);
+  const { items: blogs, update: setBlogs } = useLocalList<Blog>("crm_blog");
   const [selected, setSelected] = useState<Blog | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editContent, setEditContent] = useState("");
@@ -48,6 +49,7 @@ export const WhatsNew = () => {
   // Delete blog
   const handleDelete = () => {
     if (!selected) return;
+    if (!window.confirm(tr("Bu postni o'chirasizmi?"))) return;
     setBlogs((prev) => prev.filter((b) => b.id !== selected.id));
     setSelected(null);
     setIsEditing(false);
@@ -55,15 +57,15 @@ export const WhatsNew = () => {
 
   // Save edit
   const handleSave = () => {
-    if (!selected) return;
-    const updated = { ...selected, title: editTitle, content: editContent };
+    if (!selected || !editTitle.trim()) return;
+    const updated = { ...selected, title: editTitle.trim(), content: editContent };
     setBlogs((prev) => prev.map((b) => (b.id === selected.id ? updated : b)));
     setSelected(updated);
     setIsEditing(false);
   };
 
   return (
-    <Box sx={{ minHeight: "100%", backgroundColor: "transparent", p: 3, fontFamily: "'DM Sans', sans-serif" }}>
+    <Box sx={{ minHeight: "100%", backgroundColor: "transparent", p: { xs: 2, md: 3 }, fontFamily: "'DM Sans', sans-serif" }}>
       {/* ── Page header ── */}
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 2 }}>
         <Typography
@@ -85,27 +87,29 @@ export const WhatsNew = () => {
             fontSize: "0.9rem",
             fontFamily: "'DM Sans', sans-serif",
             boxShadow: "none",
-            "&:hover": { backgroundColor: "#2e8bc7", boxShadow: "none" },
+            "&:hover": { backgroundColor: "var(--primary-dark)", boxShadow: "none" },
           }}
         >
           Add
         </Button>
       </Box>
 
-      <Divider sx={{ mb: 2.5, borderColor: "#dde1e7" }} />
+      <Divider sx={{ mb: 2, borderColor: "var(--border)" }} />
+
+      <PreviewNotice>Posts are saved only in this browser for now (no server yet).</PreviewNotice>
 
       {/* ── Two-panel layout ── */}
-      <Box sx={{ display: "flex", gap: 2, alignItems: "flex-start" }}>
+      <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, gap: 2, alignItems: { xs: "stretch", md: "flex-start" } }}>
         {/* ── Left: Blog list ── */}
         <Box
           sx={{
-            width: 280,
+            width: { xs: "100%", md: 280 },
             flexShrink: 0,
             backgroundColor: "var(--surface)",
             borderRadius: 3,
             border: "1px solid var(--border)",
             overflow: "hidden",
-            minHeight: 480,
+            minHeight: { xs: 160, md: 480 },
           }}
         >
           {/* List header */}
@@ -118,7 +122,7 @@ export const WhatsNew = () => {
           {/* List items */}
           <Box>
             {blogs.length === 0 ? (
-              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: 380 }}>
+              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: { xs: 100, md: 380 } }}>
                 <Typography sx={{ color: "var(--muted)", fontSize: "0.9rem", fontFamily: "'DM Sans', sans-serif" }}>
                   No Data
                 </Typography>
@@ -165,7 +169,7 @@ export const WhatsNew = () => {
             backgroundColor: "var(--surface)",
             borderRadius: 3,
             border: "1px solid var(--border)",
-            minHeight: 480,
+            minHeight: { xs: 280, md: 480 },
             position: "relative",
             overflow: "hidden",
           }}
@@ -194,7 +198,7 @@ export const WhatsNew = () => {
                       border: "1.5px solid #f59e0b",
                       color: "#f59e0b",
                       backgroundColor: "var(--surface)",
-                      "&:hover": { backgroundColor: "#fffbeb" },
+                      "&:hover": { backgroundColor: "var(--surface-2)" },
                     }}
                   >
                     <FiEdit2 size={15} />
@@ -210,7 +214,7 @@ export const WhatsNew = () => {
                       border: "1.5px solid #ef4444",
                       color: "#ef4444",
                       backgroundColor: "var(--surface)",
-                      "&:hover": { backgroundColor: "#fff5f5" },
+                      "&:hover": { backgroundColor: "var(--surface-2)" },
                     }}
                   >
                     <RiDeleteBin6Line size={15} />
@@ -311,7 +315,7 @@ export const WhatsNew = () => {
                         px: 3,
                         borderColor: "var(--border)",
                         color: "var(--text)",
-                        "&:hover": { borderColor: "#aaa", backgroundColor: "var(--surface-2)" },
+                        "&:hover": { borderColor: "var(--border-strong)", backgroundColor: "var(--surface-2)" },
                       }}
                     >
                       Cancel
@@ -322,7 +326,7 @@ export const WhatsNew = () => {
             </>
           ) : (
             /* Empty right panel */
-            <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: 480 }}>
+            <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: { xs: 200, md: 480 } }}>
               <Typography sx={{ color: "var(--muted)", fontSize: "0.9rem", fontFamily: "'DM Sans', sans-serif" }}>
                 Select a blog to view
               </Typography>

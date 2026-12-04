@@ -11,7 +11,7 @@ const LeadForm = () => {
   const [customCss, setCustomCss] = useState("");
 
   return (
-    <Box sx={{ flex: 1, p: 5, maxWidth: 960 }}>
+    <Box sx={{ flex: 1, p: { xs: 2, md: 5 }, maxWidth: 960 }}>
       <Typography variant="h5" sx={{ fontWeight: 600, mb: 4, color: "var(--ink)" }}>
         Lead form
       </Typography>
@@ -20,13 +20,13 @@ const LeadForm = () => {
       <Typography sx={{ fontWeight: 600, fontSize: 15, mb: 1.5, color: "var(--ink)" }}>
         Company form backgroud
       </Typography>
-      <Box sx={{ display: "flex", gap: 2, mb: 0.5 }}>
+      <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, gap: 2, mb: 0.5 }}>
         <DropZone preview={bgPreview} onFile={(f) => setBgPreview(URL.createObjectURL(f))} />
 
         {/* Preview card */}
         <Box
           sx={{
-            width: 260,
+            width: { xs: "100%", md: 260 },
             height: 160,
             borderRadius: "6px",
             overflow: "hidden",
@@ -56,7 +56,7 @@ const LeadForm = () => {
       <Typography sx={{ fontWeight: 600, fontSize: 15, mb: 1.5, color: "var(--ink)" }}>
         Text form
       </Typography>
-      <Box sx={{ display: "flex", gap: 2, mb: 4 }}>
+      <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, gap: 2, mb: 4 }}>
         {/* Editor */}
         <Box sx={{ flex: 1 }}>
           <RichTextEditor value={textForm} onChange={setTextForm} />
@@ -65,7 +65,7 @@ const LeadForm = () => {
         {/* Live preview panel */}
         <Box
           sx={{
-            width: 260,
+            width: { xs: "100%", md: 260 },
             flexShrink: 0,
             border: "1px solid var(--border)",
             borderRadius: "6px",
@@ -116,7 +116,7 @@ const LeadForm = () => {
       />
 
       {/* ── Save ── */}
-      <Button
+      <Button disabled title="Coming soon"
         variant="contained"
         sx={{
           background: "var(--primary)",
@@ -126,7 +126,7 @@ const LeadForm = () => {
           py: 1,
           borderRadius: "24px",
           fontSize: "0.95rem",
-          "&:hover": { background: "#2563eb" },
+          "&:hover": { background: "var(--primary-dark)" },
         }}
       >
         Save

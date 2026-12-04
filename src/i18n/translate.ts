@@ -25,8 +25,12 @@ const patterns: Array<{ re: RegExp; entry: string[] }> = [];
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 for (const entry of ENTRIES) {
+  // Inglizcha ustuni o'zbekcha bilan bir xil bo'lgan yozuv ("manba o'zbekcha" yordamchi yozuvi) boshqa to'liq yozuv
+  // allaqachon egallagan kalitni bosib olmasligi kerak — aks holda inglizcha rejimda o'zbekcha matn chiqib qoladi
+  const shadow = entry[0] === entry[1];
   for (const variant of entry) {
     const key = collapse(variant);
+    if (shadow && exact.has(key)) continue;
     if (/\{\d\}/.test(key)) {
       const src = key
         .split(/(\{\d\})/)
@@ -55,7 +59,9 @@ export function translate(text: string, lang: Lang): string {
   const ck = `${lang}|${core}`;
   let out = cache.get(ck);
   if (out === undefined) {
-    out = lookup(core, lang);
+    // trim(): lug'at yozuvi oxirida/boshida bo'sh joy bo'lsa, har bir o'tishda matn "o'sib" ketmasin
+    // (aks holda MutationObserver cheksiz aylanib, sahifa qotib qolardi)
+    out = lookup(core, lang).trim();
     if (cache.size > 5000) cache.clear();
     cache.set(ck, out);
   }

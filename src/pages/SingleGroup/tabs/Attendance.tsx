@@ -22,7 +22,7 @@ import {
   MdClose,
   MdCheck,
 } from "react-icons/md";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Student } from "../../../types/group";
 import { attendanceApi, errorMessage } from "../../../api";
 import { useToast } from "../../../Context/ToastContext";
@@ -30,6 +30,8 @@ import { useToast } from "../../../Context/ToastContext";
 interface Props {
   students: Student[];
   groupId: number;
+  /** Guruh dars kunlari: "Odd days" | "Even days" | "Every day" | "Other" (dars bo'lmagan kunlar xira ko'rsatiladi) */
+  days?: string;
 }
 
 const MONTH_NAMES = [
@@ -42,7 +44,18 @@ const getDaysInMonth = (year: number, month: number) =>
 
 type AttVal = "Was" | "Not" | null;
 
-export const Attendance = ({ students, groupId }: Props) => {
+/** Dars kuni ekanini aniqlaydi (Ya=0, Du=1 ... Sh=6). Noma'lum jadval bo'lsa hamma kun dars kuni */
+const isLessonDay = (days: string | undefined, year: number, month: number, day: number) => {
+  const wd = new Date(year, month, day).getDay();
+  if (days === "Odd days") return wd === 1 || wd === 3 || wd === 5;
+  if (days === "Even days") return wd === 2 || wd === 4 || wd === 6;
+  if (days === "Every day") return wd !== 0;
+  return true;
+};
+
+const nextVal = (v: AttVal): AttVal => (v === null ? "Was" : v === "Was" ? "Not" : null);
+
+export const Attendance = ({ students, groupId, days }: Props) => {
   const { toast } = useToast();
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
@@ -77,10 +90,13 @@ export const Attendance = ({ students, groupId }: Props) => {
   const monthKey = `${year}-${String(month + 1).padStart(2, "0")}`;
   const dateOf = (day: number) => `${monthKey}-${String(day).padStart(2, "0")}`;
 
+  const reqId = useRef(0);
   const load = useCallback(() => {
+    const my = ++reqId.current;
     attendanceApi
       .month(groupId, monthKey)
       .then((rows) => {
+        if (my !== reqId.current) return; // eskirgan javob
         const map: Record<number, Record<number, AttVal>> = {};
         for (const r of rows) {
           const day = Number(r.date.slice(8, 10));
@@ -88,7 +104,7 @@ export const Attendance = ({ students, groupId }: Props) => {
         }
         setAttendance(map);
       })
-      .catch((e) => toast(errorMessage(e), "error"));
+      .catch((e) => { if (my === reqId.current) toast(errorMessage(e), "error"); });
   }, [groupId, monthKey, toast]);
 
   useEffect(() => { load(); }, [load]);
@@ -109,8 +125,8 @@ export const Attendance = ({ students, groupId }: Props) => {
   };
 
   // Remove (X) button on hover
-  const handleRemove = async (e: React.MouseEvent, studentId: number, day: number) => {
-    e.stopPropagation();
+  const handleRemove = async (e: React.MouseEvent | undefined, studentId: number, day: number) => {
+    e?.stopPropagation();
     setAttendance((prev) => ({ ...prev, [studentId]: { ...(prev[studentId] || {}), [day]: null } }));
     try {
       await attendanceApi.unmark(groupId, studentId, dateOf(day));
@@ -118,6 +134,13 @@ export const Attendance = ({ students, groupId }: Props) => {
       toast(errorMessage(err), "error");
       load();
     }
+  };
+
+  // Sensorli ekranlarda (hover yo'q) katakni bosish: bo'sh -> Keldi -> Kelmadi -> bo'sh
+  const handleCycle = (studentId: number, day: number, cur: AttVal) => {
+    const nv = nextVal(cur);
+    if (nv) void handleSet(studentId, day, nv);
+    else void handleRemove(undefined, studentId, day);
   };
 
   const getVal = (studentId: number, day: number): AttVal =>
@@ -166,9 +189,8 @@ export const Attendance = ({ students, groupId }: Props) => {
         sx={{
           borderRadius: 2,
           border: "1px solid var(--border)",
-          overflowX: "scroll",
+          overflowX: "auto",
           overflowY: "visible",
-          // width: "100%",
         }}
       >
         <Table
@@ -195,6 +217,7 @@ export const Attendance = ({ students, groupId }: Props) => {
 
               {lessonDays.map((d) => {
                 const isToday = isCurrentMonth && d === today;
+                const lesson = isLessonDay(days, year, month, d);
                 return (
                   <TableCell
                     key={d}
@@ -202,6 +225,7 @@ export const Attendance = ({ students, groupId }: Props) => {
                     sx={{
                       minWidth: 56,
                       px: 0.5,
+                      opacity: lesson ? 1 : 0.45,
                       fontWeight: isToday ? 700 : 400,
                       color: isToday ? "primary.main" : "text.secondary",
                       fontSize: 12,
@@ -248,6 +272,7 @@ export const Attendance = ({ students, groupId }: Props) => {
                 {lessonDays.map((d) => {
                   const val = getVal(student.id, d);
                   const isToday = isCurrentMonth && d === today;
+                  const lesson = isLessonDay(days, year, month, d);
                   const isPast =
                     year < now.getFullYear() ||
                     (year === now.getFullYear() &&
@@ -262,6 +287,7 @@ export const Attendance = ({ students, groupId }: Props) => {
                         px: 0.5,
                         overflow: "visible",
                         bgcolor: isToday ? "var(--primary-tint)" : undefined,
+                        opacity: lesson || val ? 1 : 0.55,
                       }}
                     >
                       <Box
@@ -270,25 +296,30 @@ export const Attendance = ({ students, groupId }: Props) => {
                           width: 48,
                           height: 28,
                           mx: "auto",
-                          "& .cell-value": { transition: "opacity 0.12s" },
-                          "&:hover .cell-value": { opacity: 0 },
-                          "& .att-picker": {
-                            opacity: 0,
-                            pointerEvents: "none",
-                            transition: "opacity 0.12s",
-                          },
-                          "&:hover .att-picker": {
-                            opacity: 1,
-                            pointerEvents: "auto",
-                          },
+                          "& .cell-value": { transition: "opacity 0.12s", cursor: "pointer" },
+                          "& .att-picker": { display: "none" },
                           "& .remove-btn": { display: "none" },
-                          "&:hover .remove-btn": {
-                            display: val ? "flex" : "none",
+                          "@media (hover: hover)": {
+                            "&:hover .cell-value": { opacity: 0 },
+                            "& .att-picker": {
+                              display: "flex",
+                              opacity: 0,
+                              pointerEvents: "none",
+                              transition: "opacity 0.12s",
+                            },
+                            "&:hover .att-picker": {
+                              opacity: 1,
+                              pointerEvents: "auto",
+                            },
+                            "&:hover .remove-btn": {
+                              display: val ? "flex" : "none",
+                            },
                           },
                         }}
                       >
                         <Box
                           className="cell-value"
+                          onClick={() => handleCycle(student.id, d, val)}
                           sx={{
                             width: "100%",
                             height: "100%",

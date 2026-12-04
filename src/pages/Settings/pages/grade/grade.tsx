@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PreviewNotice } from "../../common";
 import { BsCheckCircleFill } from "react-icons/bs";
 import { FiMinus, FiPlus } from "react-icons/fi";
 
@@ -12,7 +13,7 @@ const Toggle = ({
   <button
     onClick={onChange}
     className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 focus:outline-none ${
-      checked ? "bg-blue-500" : "bg-gray-300"
+      checked ? "bg-[color:var(--primary)]" : "bg-[color:var(--border-strong)]"
     }`}
   >
     <span
@@ -46,16 +47,18 @@ export const Grade = () => {
   };
 
   return (
-    <div className="min-h-screen p-6">
-      <h1 className="text-2xl font-semibold text-ink mb-4">Grade</h1>
+    <div className="p-4 sm:p-6">
+      <h1 className="text-xl sm:text-2xl font-semibold text-ink mb-4">Grade</h1>
 
-      <div className="bg-surface rounded-xl shadow-sm p-6 max-w-4xl">
+      <PreviewNotice />
+
+      <div className="bg-surface rounded-xl shadow-sm p-4 sm:p-6 max-w-4xl">
         {/* Attention Banner */}
-        <div className="flex items-start gap-3 bg-green-50 border border-green-200 rounded-lg p-4 mb-6">
+        <div className="flex items-start gap-3 bg-green-500/10 border border-green-500/30 rounded-lg p-4 mb-6">
           <BsCheckCircleFill className="text-green-500 mt-0.5 shrink-0" size={20} />
           <div>
-            <p className="text-green-700 font-semibold text-sm">Attention!</p>
-            <p className="text-green-700 text-sm mt-0.5">
+            <p className="text-green-700 dark:text-green-300 font-semibold text-sm">Attention!</p>
+            <p className="text-green-700 dark:text-green-300 text-sm mt-0.5">
               After the grading system is introduced, if the maximum score is
               changed, all previous grades will be deleted.
             </p>
@@ -71,7 +74,7 @@ export const Grade = () => {
               onClick={() => setMaxScore(5)}
               className={`w-12 h-10 rounded-md text-sm font-medium transition-colors ${
                 maxScore === 5
-                  ? "bg-blue-500 text-white"
+                  ? "bg-[color:var(--primary)] text-white"
                   : "bg-surface border border-line text-body hover:bg-surface2"
               }`}
             >
@@ -81,7 +84,7 @@ export const Grade = () => {
               onClick={() => setMaxScore(10)}
               className={`w-12 h-10 rounded-md text-sm font-medium transition-colors ${
                 maxScore === 10
-                  ? "bg-blue-500 text-white"
+                  ? "bg-[color:var(--primary)] text-white"
                   : "bg-surface border border-line text-body hover:bg-surface2"
               }`}
             >
@@ -157,7 +160,7 @@ export const Grade = () => {
 
         {/* Save Button */}
         <div className="flex justify-center">
-          <button className="bg-blue-500 hover:bg-blue-600 text-white px-8 py-2.5 rounded-md text-sm font-medium transition-colors">
+          <button disabled title="Coming soon" className="disabled:opacity-50 disabled:cursor-not-allowed bg-[color:var(--primary)] hover:bg-[color:var(--primary-dark)] text-white px-8 py-2.5 rounded-md text-sm font-medium transition-colors">
             Save
           </button>
         </div>

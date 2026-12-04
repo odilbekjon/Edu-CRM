@@ -97,13 +97,13 @@ const Invoice = () => {
   ];
 
   return (
-    <Box sx={{ p: 3, }}>
+    <Box sx={{ p: { xs: 2, md: 3 } }}>
       <Typography variant="h6" fontWeight={600} mb={3}>
         Invoice
       </Typography>
 
-      <Box sx={{ display: "flex", gap: 30, alignItems: "flex-start" }}>
-        <Box sx={{ flex: 1, minWidth: 280 }}>
+      <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, gap: { xs: 3, md: 10 }, alignItems: { md: "flex-start" } }}>
+        <Box sx={{ flex: 1, minWidth: { md: 280 }, width: { xs: "100%", md: "auto" } }}>
           {checkboxItems.map((item) => (
             <Box key={item.key}>
               {item.key === "hideImageField" && (
@@ -177,7 +177,7 @@ const Invoice = () => {
           ))}
 
           <Box sx={{ display: "flex", gap: 1.5, mt: 3 }}>
-            <Button
+            <Button disabled title="Coming soon"
               variant="contained"
               onClick={handleSave}
               sx={{
@@ -218,14 +218,14 @@ const Invoice = () => {
                 display: "block",
                 height: 8,
                 background:
-                  "repeating-linear-gradient(90deg, #e0e0e0 0px, #e0e0e0 8px, transparent 8px, transparent 16px)",
+                  "repeating-linear-gradient(90deg, var(--border) 0px, var(--border) 8px, transparent 8px, transparent 16px)",
               },
               "&::after": {
                 content: '""',
                 display: "block",
                 height: 8,
                 background:
-                  "repeating-linear-gradient(90deg, #e0e0e0 0px, #e0e0e0 8px, transparent 8px, transparent 16px)",
+                  "repeating-linear-gradient(90deg, var(--border) 0px, var(--border) 8px, transparent 8px, transparent 16px)",
               },
             }}
           >

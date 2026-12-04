@@ -56,6 +56,8 @@ const IntegrationRow = ({
     sx={{
       display: "flex",
       alignItems: "center",
+      flexWrap: "wrap",
+      gap: 1.5,
       py: 2.5,
       borderBottom: "1px solid var(--border)",
     }}
@@ -78,7 +80,7 @@ const IntegrationRow = ({
     </Box>
 
     {/* Text */}
-    <Box sx={{ flex: 1 }}>
+    <Box sx={{ flex: 1, minWidth: 160 }}>
       <Typography sx={{ fontSize: 14, fontWeight: 600, color: "var(--ink)" }}>
         {name}
       </Typography>
@@ -94,7 +96,7 @@ const IntegrationRow = ({
     </Box>
 
     {/* Connect button */}
-    <Button
+    <Button disabled title="Coming soon"
       variant="contained"
       sx={{
         background: "var(--primary)",
@@ -115,14 +117,14 @@ const IntegrationRow = ({
 const Integrations = () => {
   const [worklyClientId, setWorklyClientId] = useState("");
   const [worklySecret, setWorklySecret] = useState("");
-  const [worklyUsername, setWorklyUsername] = useState("97 531 68 62");
-  const [worklyPassword, setWorklyPassword] = useState("••••••••");
-  const [telegramReport, setTelegramReport] = useState("221328107");
+  const [worklyUsername, setWorklyUsername] = useState("");
+  const [worklyPassword, setWorklyPassword] = useState("");
+  const [telegramReport, setTelegramReport] = useState("");
   const [facebookPixel, setFacebookPixel] = useState("");
   const [telegram, setTelegram] = useState("");
 
   return (
-    <Box sx={{ flex: 1, p: 5, maxWidth: 1200 }}>
+    <Box sx={{ flex: 1, p: { xs: 2, md: 5 }, maxWidth: 1200 }}>
 
       {/* ── Connected Integrations ── */}
       <Typography variant="h6" sx={{ fontWeight: 700, color: "var(--ink)" }}>
@@ -172,7 +174,7 @@ const Integrations = () => {
       </Box>
 
       {/* ── Row: Workly + Telegram Reports ── */}
-      <Box sx={{ display: "flex", gap: 3, mb: 3, alignItems: "flex-start" }}>
+      <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, gap: 3, mb: 3, alignItems: { md: "flex-start" } }}>
 
         {/* Workly */}
         <FieldCard title="Workly" sx={{ flex: 1 }}>
@@ -284,7 +286,7 @@ const Integrations = () => {
       </FieldCard>
 
       {/* ── Save ── */}
-      <Button
+      <Button disabled title="Coming soon"
         variant="contained"
         sx={{
           background: "var(--primary)",

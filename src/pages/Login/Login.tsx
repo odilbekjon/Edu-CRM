@@ -1,4 +1,4 @@
-import { Alert, Box, Button, CircularProgress, IconButton, InputAdornment, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, CircularProgress, IconButton, InputAdornment, TextField, Typography, useMediaQuery } from "@mui/material";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useState, type FormEvent } from "react";
 import { FiEye, FiEyeOff, FiLock, FiPhone } from "react-icons/fi";
@@ -6,8 +6,9 @@ import logo from "../../assets/logo_ya.png";
 import blackLogo from "../../assets/logo_ya_black.png";
 import cover from "../../assets/login.png";
 import { useAuth } from "../../Context/AuthContext";
+import { useThemeMode } from "../../Context/ThemeModeContext";
 import { LangMenu, ThemeToggle } from "../../components/PreferenceToggles";
-import { errorMessage } from "../../api";
+import { errorMessage, phoneDigits } from "../../api";
 
 const FEATURES = [
   "O'quvchilar, guruhlar va o'qituvchilarni bir joyda boshqaring",
@@ -22,23 +23,34 @@ const LoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { login } = useAuth();
+  const { mode } = useThemeMode();
+  // Brend paneli (va 1 MB lik muqova rasmi) faqat keng ekranda render qilinadi — telefonda umuman yuklanmaydi
+  const showBrand = useMediaQuery("(min-width:900px)", { noSsr: true });
 
   // Standart (demo) kirish ma'lumotlari — maydonlar oldindan to'ldirilgan
   const [phone, setPhone] = useState(DEFAULT_PHONE);
   const [password, setPassword] = useState(DEFAULT_PASSWORD);
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState("");
+  const [phoneError, setPhoneError] = useState("");
+  const [passError, setPassError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const from = (location.state as { from?: string } | null)?.from ?? "/dashboard";
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
-    if (!phone.trim() || !password) {
-      setError("Telefon raqam va parolni kiriting.");
-      return;
-    }
+    if (loading) return;
+
+    // Maydon darajasidagi tekshiruv — xato matni maydon tagida ko'rinadi
+    const digits = phoneDigits(phone);
+    const pe = !phone.trim() ? "Telefon raqamni kiriting." : digits.length !== 9 ? "Telefon raqam 9 ta raqamdan iborat bo'lishi kerak" : "";
+    const pw = !password ? "Parolni kiriting." : "";
+    setPhoneError(pe);
+    setPassError(pw);
     setError("");
+    if (pe || pw) return;
+
     setLoading(true);
     try {
       await login(phone, password);
@@ -51,59 +63,63 @@ const LoginPage = () => {
   };
 
   return (
-    <Box sx={{ minHeight: "100vh", display: "flex", bgcolor: "var(--bg)" }}>
+    <Box sx={{ minHeight: "100vh", "@supports (height: 100dvh)": { minHeight: "100dvh" }, display: "flex", bgcolor: "var(--bg)" }}>
       {/* Brand panel */}
-      <Box
-        sx={{
-          display: { xs: "none", md: "flex" },
-          flex: "1 1 52%",
-          position: "relative",
-          overflow: "hidden",
-          color: "#fff",
-          p: 7,
-          flexDirection: "column",
-          justifyContent: "space-between",
-          background: "linear-gradient(135deg, #0f172a 0%, #1b2a6b 55%, var(--primary) 100%)",
-        }}
-      >
+      {showBrand && (
         <Box
-          component="img"
-          src={cover}
-          alt=""
-          aria-hidden
           sx={{
-            position: "absolute", right: -60, bottom: -40, height: "88%", opacity: 0.22,
-            maskImage: "linear-gradient(to left, #000 40%, transparent)",
-            WebkitMaskImage: "linear-gradient(to left, #000 40%, transparent)",
-            pointerEvents: "none",
+            display: "flex",
+            flex: "1 1 52%",
+            position: "relative",
+            overflow: "hidden",
+            color: "#fff",
+            p: { md: 5, lg: 7 },
+            flexDirection: "column",
+            justifyContent: "space-between",
+            background: "linear-gradient(135deg, #0f172a 0%, #1b2a6b 55%, var(--primary) 100%)",
           }}
-        />
-        <Box component="img" src={logo} alt="Young Adults" sx={{ width: 190, position: "relative" }} />
+        >
+          <Box
+            component="img"
+            src={cover}
+            alt=""
+            aria-hidden
+            loading="lazy"
+            decoding="async"
+            sx={{
+              position: "absolute", right: -60, bottom: -40, height: "88%", opacity: 0.22,
+              maskImage: "linear-gradient(to left, #000 40%, transparent)",
+              WebkitMaskImage: "linear-gradient(to left, #000 40%, transparent)",
+              pointerEvents: "none",
+            }}
+          />
+          <Box component="img" src={logo} alt="Young Adults" sx={{ width: 190, position: "relative" }} />
 
-        <Box sx={{ position: "relative", maxWidth: 480 }}>
-          <Typography sx={{ fontSize: 40, fontWeight: 800, lineHeight: 1.15, letterSpacing: "-0.02em", mb: 2.5 }}>
-            O'quv markazingizni
-            <br />
-            oson boshqaring
-          </Typography>
-          <Box component="ul" sx={{ listStyle: "none", p: 0, m: 0, display: "grid", gap: 1.5 }}>
-            {FEATURES.map((f) => (
-              <Box component="li" key={f} sx={{ display: "flex", gap: 1.5, alignItems: "flex-start", opacity: 0.92 }}>
-                <Box sx={{ mt: "7px", width: 8, height: 8, borderRadius: "50%", bgcolor: "#f4c020", flexShrink: 0 }} />
-                <Typography sx={{ fontSize: 15 }}>{f}</Typography>
-              </Box>
-            ))}
+          <Box sx={{ position: "relative", maxWidth: 480 }}>
+            <Typography sx={{ fontSize: { md: 32, lg: 40 }, fontWeight: 800, lineHeight: 1.15, letterSpacing: "-0.02em", mb: 2.5 }}>
+              O'quv markazingizni
+              <br />
+              oson boshqaring
+            </Typography>
+            <Box component="ul" sx={{ listStyle: "none", p: 0, m: 0, display: "grid", gap: 1.5 }}>
+              {FEATURES.map((f) => (
+                <Box component="li" key={f} sx={{ display: "flex", gap: 1.5, alignItems: "flex-start", opacity: 0.92 }}>
+                  <Box sx={{ mt: "7px", width: 8, height: 8, borderRadius: "50%", bgcolor: "#f4c020", flexShrink: 0 }} />
+                  <Typography sx={{ fontSize: 15 }}>{f}</Typography>
+                </Box>
+              ))}
+            </Box>
           </Box>
-        </Box>
 
-        <Typography sx={{ position: "relative", fontSize: 13, opacity: 0.6 }}>
-          © {new Date().getFullYear()} Young Adults LLC — Always step ahead!
-        </Typography>
-      </Box>
+          <Typography sx={{ position: "relative", fontSize: 13, opacity: 0.6 }}>
+            {`© ${new Date().getFullYear()} Young Adults LLC — Always step ahead!`}
+          </Typography>
+        </Box>
+      )}
 
       {/* Form panel */}
-      <Box sx={{ flex: "1 1 48%", display: "grid", placeItems: "center", p: { xs: 2.5, sm: 5 }, position: "relative" }}>
-        <Box sx={{ position: "absolute", top: 20, right: 24, display: "flex", gap: 1 }}>
+      <Box sx={{ flex: "1 1 48%", minWidth: 0, display: "grid", placeItems: "center", p: { xs: 2, sm: 5 }, pt: 10, position: "relative" }}>
+        <Box sx={{ position: "absolute", top: { xs: 12, sm: 20 }, right: { xs: 12, sm: 24 }, display: "flex", gap: 1 }}>
           <LangMenu />
           <ThemeToggle />
         </Box>
@@ -112,18 +128,20 @@ const LoginPage = () => {
           onSubmit={handleLogin}
           noValidate
           sx={{
-            width: "100%", maxWidth: 420, bgcolor: "var(--surface)", borderRadius: "20px", p: { xs: 3, sm: 4.5 },
-            boxShadow: "0 20px 50px rgba(16,24,40,.08)", border: "1px solid var(--border)",
+            width: "100%", maxWidth: 420, bgcolor: "var(--surface)", borderRadius: "20px", p: { xs: 2.5, sm: 4.5 },
+            boxShadow: "var(--shadow-md)", border: "1px solid var(--border)",
           }}
         >
-          <Box component="img" src={blackLogo} alt="Young Adults" sx={{ width: 120, mb: 3, display: { md: "none" } }} />
-          <Typography sx={{ fontSize: 26, fontWeight: 800, letterSpacing: "-0.02em" }}>Xush kelibsiz 👋</Typography>
+          {!showBrand && (
+            <Box component="img" src={mode === "dark" ? logo : blackLogo} alt="Young Adults" sx={{ width: 120, mb: 3, display: "block" }} />
+          )}
+          <Typography sx={{ fontSize: { xs: 22, sm: 26 }, fontWeight: 800, letterSpacing: "-0.02em", color: "var(--ink)" }}>Xush kelibsiz 👋</Typography>
           <Typography sx={{ color: "var(--muted)", mt: 0.5, mb: 3, fontSize: 14.5 }}>
             Davom etish uchun hisobingizga kiring
           </Typography>
 
           {error && (
-            <Alert severity="error" sx={{ mb: 2.5, borderRadius: 2.5 }}>
+            <Alert severity="error" role="alert" sx={{ mb: 2.5, borderRadius: 2.5 }}>
               {error}
             </Alert>
           )}
@@ -134,10 +152,13 @@ const LoginPage = () => {
             autoComplete="username"
             autoFocus
             value={phone}
-            onChange={(e) => setPhone(e.target.value)}
+            onChange={(e) => { setPhone(e.target.value); setPhoneError(""); setError(""); }}
             placeholder="90 123 45 67"
-            inputProps={{ maxLength: 13, inputMode: "tel" }}
-            sx={{ mb: 2.2 }}
+            error={!!phoneError}
+            helperText={phoneError}
+            // +998 bilan yoki bo'shliqlar bilan qo'yilgan raqamlar ham sig'sin
+            inputProps={{ maxLength: 20, inputMode: "tel" }}
+            sx={{ mb: phoneError ? 1.2 : 2.2 }}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
@@ -154,8 +175,10 @@ const LoginPage = () => {
             autoComplete="current-password"
             type={showPass ? "text" : "password"}
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            sx={{ mb: 3 }}
+            onChange={(e) => { setPassword(e.target.value); setPassError(""); setError(""); }}
+            error={!!passError}
+            helperText={passError}
+            sx={{ mb: passError ? 2 : 3 }}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">

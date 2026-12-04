@@ -2,18 +2,40 @@
 <html lang="uz">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Young Adults CRM</title>
+    <meta name="description" content="O'quv markazlari uchun CRM: o'quvchilar, guruhlar, to'lovlar va hisobotlar bir joyda." />
+    <meta name="application-name" content="Young Adults CRM" />
     <meta name="theme-color" content="#3b5bdb" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <title>Young Adults CRM</title>
+    <script>
+      // Dark rejimdagi foydalanuvchiga React yuklanguncha oq "chaqnash" ko'rinmasligi uchun
+      // (kalit va qiymatlar src/Context/ThemeModeContext bilan bir xil bo'lishi kerak).
+      (function () {
+        try {
+          var m = localStorage.getItem("crm_theme");
+          if (m !== "light" && m !== "dark") {
+            m = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          }
+          var root = document.documentElement;
+          root.setAttribute("data-theme", m);
+          root.style.colorScheme = m;
+        } catch (e) {
+          /* storage yopiq — standart (light) rejim */
+        }
+      })();
+    </script>
   </head>
   <body>
+    <noscript>Bu ilova ishlashi uchun JavaScript yoqilgan bo'lishi kerak.</noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

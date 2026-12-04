@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { MdSms, MdSave, MdClose, MdDelete } from "react-icons/md";
 import { IoMdAdd, IoMdRemove } from "react-icons/io";
+import { PreviewNotice } from "../../common";
 
 interface SmsType {
   id: string;
@@ -103,7 +104,7 @@ const Toggle = ({
   <button
     onClick={onChange}
     className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 focus:outline-none ${
-      enabled ? "bg-blue-500" : "bg-gray-300"
+      enabled ? "bg-[color:var(--primary)]" : "bg-[color:var(--border-strong)]"
     }`}
   >
     <span
@@ -175,12 +176,14 @@ export const SettingsSms = () => {
   const smsCount = Math.ceil(symbolCount / 160);
 
   return (
-    <div className="min-h-screen p-6">
+    <div className="p-4 sm:p-6">
       {/* Page title */}
       <div className="flex items-center gap-2 mb-6">
         <MdSms className="text-2xl text-body" />
-        <h1 className="text-2xl font-semibold text-ink">Auto-SMS</h1>
+        <h1 className="text-xl sm:text-2xl font-semibold text-ink">Auto-SMS</h1>
       </div>
+
+      <PreviewNotice>No SMS gateway is connected, so messages are not sent and changes here are not saved (coming soon).</PreviewNotice>
 
       {/* Tabs */}
       <div className="flex border-b border-line mb-6">
@@ -188,7 +191,7 @@ export const SettingsSms = () => {
           onClick={() => setActiveTab("auto-sms")}
           className={`px-5 py-2 text-sm font-medium border-b-2 transition-colors ${
             activeTab === "auto-sms"
-              ? "border-blue-500 text-blue-600"
+              ? "border-[color:var(--primary)] text-[color:var(--primary)]"
               : "border-transparent text-muted hover:text-body"
           }`}
         >
@@ -198,7 +201,7 @@ export const SettingsSms = () => {
           onClick={() => setActiveTab("templates")}
           className={`px-5 py-2 text-sm font-medium border-b-2 transition-colors ${
             activeTab === "templates"
-              ? "border-blue-500 text-blue-600"
+              ? "border-[color:var(--primary)] text-[color:var(--primary)]"
               : "border-transparent text-muted hover:text-body"
           }`}
         >
@@ -208,8 +211,8 @@ export const SettingsSms = () => {
 
       {/* AUTO-SMS TAB */}
       {activeTab === "auto-sms" && (
-        <div className="grid grid-cols-12 gap-6">
-          <div className="col-span-4 flex flex-col gap-2">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-4 flex flex-col gap-2">
             <h2 className="text-base font-semibold text-body mb-2">SMS type</h2>
             {smsTypes.map((sms) => (
               <div
@@ -217,8 +220,8 @@ export const SettingsSms = () => {
                 onClick={() => setSelectedId(sms.id)}
                 className={`flex items-center justify-between px-4 py-3 rounded-lg border cursor-pointer transition-all ${
                   selectedId === sms.id
-                    ? "border-blue-500 bg-surface shadow-sm"
-                    : "border-line bg-surface hover:border-blue-300"
+                    ? "border-[color:var(--primary)] bg-surface shadow-sm"
+                    : "border-line bg-surface hover:border-[color:var(--primary)]"
                 }`}
               >
                 <span className="text-sm text-body">{sms.label}</span>
@@ -227,14 +230,14 @@ export const SettingsSms = () => {
                     <div className="flex items-center gap-1 border border-line rounded px-1">
                       <button
                         onClick={(e) => { e.stopPropagation(); updateDays(sms.id, 1); }}
-                        className="text-blue-500 px-1 hover:text-blue-700"
+                        className="text-[color:var(--primary)] px-1 hover:text-[color:var(--primary-dark)]"
                       >
                         <IoMdAdd size={14} />
                       </button>
                       <span className="text-sm w-4 text-center">{sms.days}</span>
                       <button
                         onClick={(e) => { e.stopPropagation(); updateDays(sms.id, -1); }}
-                        className="text-blue-500 px-1 hover:text-blue-700"
+                        className="text-[color:var(--primary)] px-1 hover:text-[color:var(--primary-dark)]"
                       >
                         <IoMdRemove size={14} />
                       </button>
@@ -248,7 +251,7 @@ export const SettingsSms = () => {
             ))}
           </div>
 
-          <div className="col-span-5 flex flex-col gap-4">
+          <div className="lg:col-span-5 flex flex-col gap-4">
             <div className="bg-surface rounded-lg border border-line p-5 shadow-sm">
               <h2 className="text-base font-semibold text-body mb-3">
                 SMS text: {selected.label}
@@ -257,7 +260,7 @@ export const SettingsSms = () => {
                 value={selected.template}
                 onChange={(e) => updateTemplate(selected.id, e.target.value)}
                 rows={6}
-                className="w-full text-sm text-body border border-line rounded-md p-3 resize-none focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent"
+                className="w-full text-sm text-body bg-surface border border-line rounded-md p-3 resize-none focus:outline-none focus:ring-2 focus:ring-[color:var(--primary)] focus:border-transparent"
               />
             </div>
 
@@ -274,14 +277,14 @@ export const SettingsSms = () => {
             </div>
 
             <div className="flex justify-end">
-              <button className="flex items-center gap-2 bg-blue-500 hover:bg-blue-600 text-white text-sm font-medium px-6 py-2 rounded-md transition-colors">
+              <button disabled title="Coming soon" className="disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 bg-[color:var(--primary)] hover:bg-[color:var(--primary-dark)] text-white text-sm font-medium px-6 py-2 rounded-md transition-colors">
                 <MdSave size={16} />
                 Save
               </button>
             </div>
           </div>
 
-          <div className="col-span-3">
+          <div className="lg:col-span-3">
             <h2 className="text-base font-semibold text-body mb-3">Description</h2>
             <div className="bg-surface rounded-lg border border-line p-5 shadow-sm">
               <p className="text-sm text-body mb-4">{selected.description}</p>
@@ -310,7 +313,7 @@ export const SettingsSms = () => {
           <div className="flex justify-end mb-4">
             <button
               onClick={() => setDrawerOpen(true)}
-              className="bg-[#1b3d5e] hover:bg-[#162f4a] text-white text-sm font-bold px-7 py-2.5 rounded-full tracking-widest uppercase transition-colors shadow"
+              className="bg-[color:var(--primary)] hover:bg-[color:var(--primary-dark)] text-white text-sm font-bold px-7 py-2.5 rounded-full tracking-widest uppercase transition-colors shadow"
             >
               Add New
             </button>
@@ -368,7 +371,7 @@ export const SettingsSms = () => {
 
           {/* Drawer panel */}
           <div
-            className="relative w-96 bg-surface h-full shadow-2xl flex flex-col z-50"
+            className="relative w-96 max-w-full bg-surface h-full shadow-2xl flex flex-col z-50"
             style={{ animation: "slideInRight 0.25s ease-out" }}
           >
             <style>{`
@@ -397,7 +400,7 @@ export const SettingsSms = () => {
                   value={newTemplateText}
                   onChange={(e) => setNewTemplateText(e.target.value)}
                   rows={6}
-                  className="w-full text-sm text-body border border-line rounded-md p-3 resize-y focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent"
+                  className="w-full text-sm text-body bg-surface border border-line rounded-md p-3 resize-y focus:outline-none focus:ring-2 focus:ring-[color:var(--primary)] focus:border-transparent"
                 />
                 <p className="text-xs text-muted mt-1">
                   {newSymbolCount} symbols ( ~ {newSmsCount} SMS )
@@ -406,7 +409,7 @@ export const SettingsSms = () => {
 
               <button
                 onClick={handleAddTemplate}
-                className="bg-[#1b3d5e] hover:bg-[#162f4a] text-white text-sm font-bold px-7 py-2.5 rounded-full w-fit transition-colors shadow"
+                className="bg-[color:var(--primary)] hover:bg-[color:var(--primary-dark)] text-white text-sm font-bold px-7 py-2.5 rounded-full w-fit transition-colors shadow"
               >
                 Submit
               </button>

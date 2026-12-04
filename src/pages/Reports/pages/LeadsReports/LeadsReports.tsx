@@ -1,221 +1,114 @@
-import { useEffect, useState } from "react";
-import { leadsApi } from "../../../../api";
+import { useMemo, useState } from "react";
 import { BsCashStack } from "react-icons/bs";
-import { FiCalendar } from "react-icons/fi";
 import {
-  PieChart,
-  Pie,
-  Cell,
-  Legend,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  LabelList,
-  ResponsiveContainer,
+  PieChart, Pie, Cell, Legend, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, LabelList, ResponsiveContainer,
 } from "recharts";
-
-// ---------- Mock data ----------
-interface Lead {
-  id: number;
-  source: string;
-  date: string; // YYYY-MM-DD
-}
+import { leadsApi } from "../../../../api";
+import { BTN_GHOST, CARD_CLS, fmtDate, localISO, useLoad } from "../../../Finance/lib";
+import { Field, LoadState, PageTitle, StatCard, TextInput } from "../../../Finance/ui";
 
 const SOURCE_COLORS: Record<string, string> = {
   Other: "#cc0000",
   Website: "#4e79a7",
   "Social Media": "#f28e2b",
   Referral: "#59a14f",
+  Instagram: "#e1306c",
+  Telegram: "#2aabee",
+};
+const FALLBACK_COLORS = ["#76b7b2", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"];
+const TOOLTIP_STYLE = { fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--ink)" };
+
+const monthLabel = (key: string) => {
+  const [y, m] = key.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleString("en-US", { month: "short", year: "numeric" });
 };
 
-const MONTH_LABELS: Record<string, string> = {
-  "2026-01": "2026 January",
-  "2026-02": "2026 February",
-  "2026-03": "2026 March",
-  "2026-04": "2026 April",
-  "2026-05": "2026 May",
-  "2026-06": "2026 June",
-};
-
-const parseDate = (str: string) => {
-  const [d, m, y] = str.split(".");
-  return new Date(`${y}-${m}-${d}`);
-};
-
-// const formatDateDisplay = (d: Date) =>
-//   `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`;
-
-// ---------- Main Component ----------
 export const LeadsReports = () => {
   const year = new Date().getFullYear();
-  const [dateFrom, setDateFrom] = useState(`01.01.${year}`);
-  const [dateTo, setDateTo] = useState(`31.12.${year}`);
-  const [activeDateFrom, setActiveDateFrom] = useState(`01.01.${year}`);
-  const [activeDateTo, setActiveDateTo] = useState(`31.12.${year}`);
+  const [dateFrom, setDateFrom] = useState(`${year}-01-01`);
+  const [dateTo, setDateTo] = useState(localISO());
 
-  const [ALL_LEADS, setLeads] = useState<Lead[]>([]);
-  useEffect(() => {
-    leadsApi
-      .list()
-      .then((rows) => setLeads(rows.map((l) => ({ id: l.id, source: l.source || "Other", date: l.createdAt.slice(0, 10) }))))
-      .catch(() => setLeads([]));
-  }, []);
+  const { data, loading, error, reload } = useLoad(() => leadsApi.list());
 
-  const filtered = ALL_LEADS.filter((l) => {
-    const d = new Date(l.date);
-    const from = parseDate(activeDateFrom);
-    const to = parseDate(activeDateTo);
-    return d >= from && d <= to;
-  });
+  const filtered = useMemo(
+    () =>
+      (data ?? [])
+        .map((l) => ({ id: l.id, source: l.source || "Other", date: l.createdAt.slice(0, 10) }))
+        .filter((l) => (!dateFrom || l.date >= dateFrom) && (!dateTo || l.date <= dateTo)),
+    [data, dateFrom, dateTo],
+  );
 
-  // Pie data — group by source
-  const sourceMap: Record<string, number> = {};
-  filtered.forEach((l) => {
-    sourceMap[l.source] = (sourceMap[l.source] || 0) + 1;
-  });
-  const pieData = Object.entries(sourceMap).map(([name, value]) => ({ name, value }));
+  // Pie — manba bo'yicha
+  const pieData = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of filtered) m.set(l.source, (m.get(l.source) ?? 0) + 1);
+    return [...m].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
+  }, [filtered]);
 
-  // Bar data — group by month
-  const monthMap: Record<string, number> = {};
-  filtered.forEach((l) => {
-    const key = l.date.slice(0, 7); // YYYY-MM
-    monthMap[key] = (monthMap[key] || 0) + 1;
-  });
-  const barData = Object.entries(monthMap)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, value]) => ({
-      name: MONTH_LABELS[key] || key,
-      value,
-    }));
+  // Bar — oy bo'yicha
+  const barData = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of filtered) m.set(l.date.slice(0, 7), (m.get(l.date.slice(0, 7)) ?? 0) + 1);
+    return [...m].sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => ({ name: monthLabel(key), value }));
+  }, [filtered]);
 
-  const handleCalculate = () => {
-    setActiveDateFrom(dateFrom);
-    setActiveDateTo(dateTo);
-  };
+  const colorOf = (name: string, i: number) => SOURCE_COLORS[name] ?? FALLBACK_COLORS[i % FALLBACK_COLORS.length];
 
   return (
-    <div className="min-h-screen p-6 font-sans">
-      {/* Title */}
-      <h1 className="text-2xl font-semibold text-ink mb-4">Leads reports</h1>
+    <div className="p-4 sm:p-6">
+      <PageTitle title="Leads reports" />
 
-      {/* Summary card */}
-      <div className="bg-surface border border-line rounded-lg px-6 py-4 flex items-center justify-between mb-4 shadow-sm max-w-3xl">
-        <div className="flex items-center gap-2">
-          <div className="w-1 h-8 bg-blue-500 rounded-full mr-1" />
-          <span className="text-body font-medium">
-            Total leads: {filtered.length} ({activeDateFrom} — {activeDateTo})
-          </span>
-        </div>
-        <BsCashStack className="text-blue-400 text-2xl" />
+      <LoadState loading={loading} error={error} onRetry={reload} hasData={!!data} />
+
+      <div className="mb-4 max-w-3xl">
+        <StatCard
+          label="Total leads"
+          value={filtered.length}
+          sub={<span>{fmtDate(dateFrom)} — {fmtDate(dateTo)}</span>}
+          icon={<BsCashStack size={26} />}
+        />
       </div>
 
-      {/* Charts card */}
-      <div className="bg-surface border border-line rounded-lg shadow-sm p-5">
-        {/* Date + Calculate bar */}
-        <div className="flex items-center gap-3 mb-5">
-          <div className="relative">
-            <FiCalendar className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={13} />
-            <input
-              type="text"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              placeholder="DD.MM.YYYY"
-              className="border border-line rounded px-3 py-1.5 pl-8 text-sm bg-surface focus:outline-none focus:border-blue-400 w-40 text-body"
-            />
-          </div>
-          <div className="relative">
-            <FiCalendar className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={13} />
-            <input
-              type="text"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              placeholder="DD.MM.YYYY"
-              className="border border-line rounded px-3 py-1.5 pl-8 text-sm bg-surface focus:outline-none focus:border-blue-400 w-40 text-body"
-            />
-          </div>
-          <button
-            onClick={handleCalculate}
-            className="bg-blue-700 hover:bg-blue-800 text-white rounded-full px-6 py-1.5 text-sm font-medium transition-colors"
-          >
-            Calculate
-          </button>
+      <div className={`${CARD_CLS} p-5`}>
+        <div className="flex flex-wrap items-end gap-3 mb-5">
+          <div className="w-full sm:w-44"><Field label="Date from"><TextInput type="date" value={dateFrom} onChange={setDateFrom} max={dateTo || undefined} /></Field></div>
+          <div className="w-full sm:w-44"><Field label="Date to"><TextInput type="date" value={dateTo} onChange={setDateTo} min={dateFrom || undefined} /></Field></div>
+          <button type="button" className={BTN_GHOST} onClick={() => { setDateFrom(`${year}-01-01`); setDateTo(localISO()); }}>Reset</button>
         </div>
 
-        {/* Charts row */}
-        <div className="grid grid-cols-2 gap-6">
-          {/* Pie chart */}
-          <div className="flex items-center justify-center">
-            <ResponsiveContainer width="100%" height={340}>
-              <PieChart>
-                <Pie
-                  data={pieData.length ? pieData : [{ name: "Other", value: 1 }]}
-                  cx="50%"
-                  cy="50%"
-                  outerRadius={150}
-                  dataKey="value"
-                  startAngle={90}
-                  endAngle={-270}
-                >
-                  {(pieData.length ? pieData : [{ name: "Other", value: 1 }]).map(
-                    (entry, index) => (
-                      <Cell
-                        key={index}
-                        fill={SOURCE_COLORS[entry.name] || "#888"}
-                      />
-                    )
-                  )}
-                </Pie>
-                <Legend
-                  iconType="square"
-                  iconSize={10}
-                  wrapperStyle={{ fontSize: 12 }}
-                />
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
+        {filtered.length === 0 && !loading ? (
+          <p className="py-16 text-center text-sm text-muted">No data</p>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-ink mb-2">By source</p>
+              <ResponsiveContainer width="100%" height={320}>
+                <PieChart>
+                  <Pie data={pieData} cx="50%" cy="50%" outerRadius={110} dataKey="value" startAngle={90} endAngle={-270} stroke="var(--surface)">
+                    {pieData.map((entry, i) => <Cell key={entry.name} fill={colorOf(entry.name, i)} />)}
+                  </Pie>
+                  <Legend iconType="square" iconSize={10} wrapperStyle={{ fontSize: 12 }} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
 
-          {/* Bar chart */}
-          <div className="flex items-center justify-center">
-            <ResponsiveContainer width="100%" height={340}>
-              <BarChart
-                data={barData}
-                margin={{ top: 20, right: 20, bottom: 10, left: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                <XAxis
-                  dataKey="name"
-                  tick={{ fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  allowDecimals={false}
-                />
-                <Tooltip />
-                <Legend
-                  formatter={() => "Leads count"}
-                  iconType="square"
-                  iconSize={10}
-                  wrapperStyle={{ fontSize: 12 }}
-                />
-                <Bar dataKey="value" fill="#f28b82" radius={[2, 2, 0, 0]} name="Leads count">
-                  <LabelList
-                    dataKey="value"
-                    position="top"
-                    style={{ fontSize: 11, fill: "#f28b82", fontWeight: 600 }}
-                  />
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-ink mb-2">By month</p>
+              <ResponsiveContainer width="100%" height={320}>
+                <BarChart data={barData} margin={{ top: 20, right: 20, bottom: 10, left: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} allowDecimals={false} width={32} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "var(--surface-2)" }} />
+                  <Bar dataKey="value" fill="#f28b82" radius={[3, 3, 0, 0]} name="Leads count">
+                    <LabelList dataKey="value" position="top" style={{ fontSize: 11, fill: "var(--text)", fontWeight: 600 }} />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

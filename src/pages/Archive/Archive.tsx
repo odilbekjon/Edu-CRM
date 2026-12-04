@@ -6,6 +6,7 @@ import {
   TableRow,
   TableCell,
   TableBody,
+  TableContainer,
   Chip,
   Avatar,
 } from "@mui/material";
@@ -46,16 +47,16 @@ const data: DroppedStudent[] = [
 
 export const Archive = () => {
   return (
-    <Box p={4} bgcolor="var(--surface-2)" minHeight="100vh">
-      
+    <Box sx={{ p: { xs: 2, md: 4 }, minHeight: "100%" }}>
+
       {/* HEADER */}
-      <Typography variant="h4" fontWeight={700} mb={3}>
+      <Typography variant="h5" component="h1" fontWeight={700} mb={3}>
         Dropped Students
       </Typography>
 
-      {/* TABLE */}
-      <Box bgcolor="var(--surface)" borderRadius={3} overflow="hidden">
-        <Table>
+      {/* TABLE (tor ekranda faqat jadvalning o'zi gorizontal aylanadi) */}
+      <TableContainer sx={{ bgcolor: "var(--surface)", border: "1px solid var(--border)", borderRadius: 3 }}>
+        <Table sx={{ minWidth: 720 }}>
           <TableHead sx={{ backgroundColor: "var(--surface-2)" }}>
             <TableRow>
               <TableCell>Student</TableCell>
@@ -74,12 +75,12 @@ export const Archive = () => {
                 {/* STUDENT */}
                 <TableCell>
                   <Box display="flex" alignItems="center" gap={1}>
-                    <Avatar>{item.fullName[0]}</Avatar>
+                    <Avatar sx={{ bgcolor: "var(--primary)" }}>{item.fullName[0]}</Avatar>
                     <Box>
                       <Typography fontWeight={500}>
                         {item.fullName}
                       </Typography>
-                      <Typography variant="body2" color="text.secondary">
+                      <Typography variant="body2" sx={{ color: "var(--muted)" }}>
                         {item.phone}
                       </Typography>
                     </Box>
@@ -100,7 +101,7 @@ export const Archive = () => {
             ))}
           </TableBody>
         </Table>
-      </Box>
+      </TableContainer>
     </Box>
   );
 };

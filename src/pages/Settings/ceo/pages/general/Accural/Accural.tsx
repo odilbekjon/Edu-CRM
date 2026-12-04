@@ -57,7 +57,7 @@ const Accural = () => {
   ];
 
   return (
-    <Box sx={{ p: 3,  }}>
+    <Box sx={{ p: { xs: 2, md: 3 } }}>
       <Typography variant="h5" fontWeight={500} mb={3}>
         Accrual and payment
       </Typography>
@@ -133,7 +133,7 @@ const Accural = () => {
 
       {/* Save button */}
       <Box mt={3}>
-        <Button
+        <Button disabled title="Coming soon"
           variant="contained"
           onClick={handleSave}
           sx={{

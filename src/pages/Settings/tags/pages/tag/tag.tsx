@@ -1,243 +1,115 @@
 import { useState } from "react";
+import { FiEdit, FiPlus, FiTrash2 } from "react-icons/fi";
+import { RightDrawer } from "../../../../../components/RightDrawer";
+import { tr } from "../../../../../i18n";
+import { BTN_GHOST, BTN_PRIMARY, CARD_CLS } from "../../../../Finance/lib";
+import { EmptyCell, Field, SelectInput, TextInput } from "../../../../Finance/ui";
+import { PreviewNotice } from "../../../common";
+import { useLocalList } from "../../../useLocalList";
 
-import {
-  Box,
-  Button,
-  Chip,
-  Drawer,
-  FormControl,
-  IconButton,
-//   InputLabel,
-  MenuItem,
-  Paper,
-  Select,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  TextField,
-} from "@mui/material";
+interface TagItem {
+  id: number;
+  name: string;
+  from: "Students" | "Teachers";
+}
 
-import { RiDeleteBinLine } from "react-icons/ri";
-import { FiEdit } from "react-icons/fi";
-import { IoClose } from "react-icons/io5";
-
-const rows = [
-  {
-    id: 4008,
-    name: "Grammar Student",
-    from: "Students",
-  },
-  {
-    id: 4007,
-    name: "IELTS Student",
-    from: "Students",
-  },
-];
+const FROM: TagItem["from"][] = ["Students", "Teachers"];
+const th = "px-4 py-3 text-left text-xs font-semibold text-muted uppercase tracking-wide whitespace-nowrap";
 
 export const Tag = () => {
+  const { items, update, nextId } = useLocalList<TagItem>("crm_tags");
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<TagItem | null>(null);
+  const [name, setName] = useState("");
+  const [from, setFrom] = useState<TagItem["from"]>("Students");
+  const [error, setError] = useState<string>();
+
+  const openAdd = () => {
+    setEditing(null); setName(""); setFrom("Students"); setError(undefined); setOpen(true);
+  };
+  const openEdit = (t: TagItem) => {
+    setEditing(t); setName(t.name); setFrom(t.from); setError(undefined); setOpen(true);
+  };
+
+  const submit = (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const clean = name.trim();
+    if (clean.length < 2) return setError("Name must be at least 2 characters");
+    if (items.some((t) => t.id !== editing?.id && t.name.toLowerCase() === clean.toLowerCase() && t.from === from)) {
+      return setError("A tag with this name already exists");
+    }
+    if (editing) update((prev) => prev.map((t) => (t.id === editing.id ? { ...t, name: clean, from } : t)));
+    else update((prev) => [...prev, { id: nextId(), name: clean, from }]);
+    setOpen(false);
+  };
+
+  const remove = (t: TagItem) => {
+    if (!window.confirm(tr("Bu tegni o'chirasizmi?"))) return;
+    update((prev) => prev.filter((x) => x.id !== t.id));
+  };
 
   return (
-    <Box
-      sx={{
-        width: "100%",
-        p: 3,
-      }}
-    >
-      {/* Header */}
-      <Box className="flex items-center justify-between mb-3">
-        <h1 className="text-3xl">Tags</h1>
+    <div className="p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h1 className="text-xl sm:text-2xl font-semibold text-ink">Tags</h1>
+        <button type="button" onClick={openAdd} className={BTN_PRIMARY + " !rounded-full !px-6 !py-2 !text-sm"}>
+          <FiPlus size={15} /> <span>Add new</span>
+        </button>
+      </div>
 
-        <Button
-          onClick={() => setOpen(true)}
-          sx={{
-            backgroundColor:
-              "rgb(23 37 84 / var(--tw-bg-opacity, 1))",
-            color: "white",
-            padding: "10px 26px",
-            borderRadius: "50px",
+      <PreviewNotice>Tags are saved only in this browser for now (no server yet).</PreviewNotice>
 
-            "&:hover": {
-              backgroundColor:
-                "rgb(30 41 110 / var(--tw-bg-opacity, 1))",
-            },
-          }}
-        >
-          Add new
-        </Button>
-      </Box>
-
-      {/* Table */}
-      <Box
-        sx={{
-          width: "100%",
-          backgroundColor: "var(--surface)",
-          borderRadius: 2,
-          border: "1px solid var(--border)",
-          p: 3,
-        }}
-      >
-        <TableContainer
-          component={Paper}
-          sx={{
-            borderRadius: "10px",
-            boxShadow: "none",
-            border: "1px solid #e5e5e5",
-          }}
-        >
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell sx={{ fontWeight: 700 }}>
-                  id
-                </TableCell>
-
-                <TableCell sx={{ fontWeight: 700 }}>
-                  Name
-                </TableCell>
-
-                <TableCell sx={{ fontWeight: 700 }}>
-                  From Where
-                </TableCell>
-
-                <TableCell sx={{ fontWeight: 700 }}>
-                  Actions
-                </TableCell>
-              </TableRow>
-            </TableHead>
-
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell>{row.id}</TableCell>
-
-                  <TableCell>{row.name}</TableCell>
-
-                  <TableCell>
-                    <Chip
-                      label={row.from}
-                      sx={{
-                        backgroundColor: "#0B5AA2",
-                        color: "#fff",
-                        fontWeight: 600,
-                        borderRadius: "20px",
-                        px: 1,
-                      }}
-                    />
-                  </TableCell>
-
-                  <TableCell>
-                    <IconButton>
-                      <RiDeleteBinLine
-                        size={20}
-                        color="red"
-                      />
-                    </IconButton>
-
-                    <IconButton>
-                      <FiEdit
-                        size={20}
-                        color="#f4b400"
-                      />
-                    </IconButton>
-                  </TableCell>
-                </TableRow>
+      <div className={`${CARD_CLS} overflow-hidden`}>
+        <div className="overflow-x-auto">
+          <table className="min-w-[480px] w-full text-sm">
+            <thead>
+              <tr className="border-b border-line bg-surface2">
+                <th className={th + " w-20"}>id</th>
+                <th className={th}>Name</th>
+                <th className={th}>From Where</th>
+                <th className={th + " text-right"}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((row) => (
+                <tr key={row.id} className="border-b border-line last:border-0 hover:bg-surface2 transition-colors text-body">
+                  <td className="px-4 py-3">{row.id}</td>
+                  <td className="px-4 py-3 text-ink font-medium">{row.name}</td>
+                  <td className="px-4 py-3">
+                    <span className="rounded-full bg-[color:var(--primary)] px-3 py-1 text-xs font-semibold text-white">{row.from}</span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex justify-end gap-1">
+                      <button type="button" onClick={() => openEdit(row)} title="Edit" aria-label="Edit" className="p-2 rounded text-amber-500 hover:bg-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--primary)]">
+                        <FiEdit size={17} />
+                      </button>
+                      <button type="button" onClick={() => remove(row)} title="Delete" aria-label="Delete" className="p-2 rounded text-red-500 hover:bg-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400">
+                        <FiTrash2 size={17} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
               ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      </Box>
+              {items.length === 0 && <EmptyCell cols={4} text="No Data" />}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
-      {/* Drawer Modal */}
-      <Drawer
-        anchor="right"
-        open={open}
-        onClose={() => setOpen(false)}
-      >
-        <Box
-          sx={{
-            width: 400,
-            height: "100%",
-            backgroundColor: "var(--surface)",
-          }}
-        >
-          {/* Top */}
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              p: 2,
-              borderBottom: "1px solid #e5e5e5",
-            }}
-          >
-            <h2 className="text-2xl font-medium">
-              Add new tags
-            </h2>
-
-            <IconButton onClick={() => setOpen(false)}>
-              <IoClose size={28} color="var(--muted)" />
-            </IconButton>
-          </Box>
-
-          {/* Form */}
-          <Box
-            sx={{
-              p: 4,
-              display: "flex",
-              flexDirection: "column",
-              gap: 4,
-            }}
-          >
-            {/* Name */}
-            <Box>
-              <p className="mb-3 text-[18px] text-body">
-                Name
-              </p>
-
-              <TextField
-                fullWidth
-                variant="outlined"
-              />
-            </Box>
-
-            {/* Select */}
-            <Box>
-              <p className="mb-3 text-[18px] text-body">
-                From Where
-              </p>
-
-              <FormControl fullWidth>
-                <Select defaultValue="Students">
-                  <MenuItem value="Students">
-                    Students
-                  </MenuItem>
-
-                  <MenuItem value="Teachers">
-                    Teachers
-                  </MenuItem>
-                </Select>
-              </FormControl>
-            </Box>
-
-            {/* Button */}
-            <Button
-              variant="contained"
-              sx={{
-                width: "140px",
-                py: 1.5,
-                textTransform: "none",
-                borderRadius: "8px",
-              }}
-            >
-              Submit
-            </Button>
-          </Box>
-        </Box>
-      </Drawer>
-    </Box>
+      <RightDrawer open={open} onClose={() => setOpen(false)} title={editing ? "Edit tag" : "Add new tags"} width={400}>
+        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+          <Field label="Name" required error={error}>
+            <TextInput value={name} onChange={(v) => { setName(v); setError(undefined); }} invalid={!!error} />
+          </Field>
+          <Field label="From Where">
+            <SelectInput value={from} onChange={(v) => setFrom(v === "Teachers" ? "Teachers" : "Students")} options={FROM} noEmpty />
+          </Field>
+          <div className="flex gap-2 pt-1">
+            <button type="submit" className={BTN_PRIMARY + " !text-sm !py-2 !px-6"}>Submit</button>
+            <button type="button" onClick={() => setOpen(false)} className={BTN_GHOST + " !text-sm !py-2"}>Cancel</button>
+          </div>
+        </form>
+      </RightDrawer>
+    </div>
   );
 };

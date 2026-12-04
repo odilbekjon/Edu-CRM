@@ -1,220 +1,83 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useState, useRef, useEffect } from "react";
-import { FiCalendar, FiChevronDown, FiRefreshCw } from "react-icons/fi";
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid,
-  Tooltip, LabelList, ResponsiveContainer,
-} from "recharts";
+import { useMemo, useState } from "react";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, LabelList, ResponsiveContainer } from "recharts";
+import { useData } from "../../../../Context/DataContext";
+import { collectLeftStudents } from "../../../Settings/office/pages/studentLeft/leftStudents";
+import { BTN_GHOST, CARD_CLS } from "../../../Finance/lib";
+import { Field, LoadState, Notice, PageTitle, SelectInput, StatCard } from "../../../Finance/ui";
 
-// ---------- Mock data ----------
-const TEACHER_DATA = [
-  { name: "Maftuna Po'latova", value: 25 },
-  { name: "Maksuda Abraykulova", value: 14 },
-  { name: "Shahzoda Safarova", value: 6 },
-  { name: "Toshmirza Jumaev", value: 6 },
-  { name: "Ugibeka Abdullaeva", value: 5 },
-  { name: "Odilbek Safarov", value: 5 },
-  { name: "Pardayev Jahongir", value: 4 },
-  { name: "G'ulomjon Egamberdiyev", value: 3 },
-  { name: "Iskandar Tojiyev", value: 3 },
-  { name: "-", value: 2 },
-  { name: "Sarvar O'ralov", value: 2 },
-  { name: "Tojmurodov Elchin", value: 1 },
-  { name: "Javohir Xasanov", value: 1 },
-];
+const TOOLTIP_STYLE = { fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--ink)" };
 
-const COURSE_DATA = [
-  { name: "Frontend", value: 2 },
-  { name: "Kampyuter Savodxonligi", value: 3 },
-  { name: "MULTILEVEL", value: 13 },
-  { name: "Math for kids", value: 1 },
-  { name: "KIDS English", value: 4 },
-  { name: "Ona tili Milliy sertifikat", value: 25 },
-  { name: "Speaking Course", value: 6 },
-  { name: "Matematika", value: 2 },
-  { name: "Grammar", value: 6 },
-  { name: "IELTS", value: 15 },
-];
-
-const MONTHLY_DATA = [
-  { name: "May 2026", value: 77 },
-];
-
-const REASON_DATA = [
-  { name: "Can't Afford", value: 1 },
-  { name: "Moving Away", value: 1 },
-  { name: "Can't handle", value: 9 },
-  { name: "Sababsiz", value: 60 },
-  { name: "Not Satisfied", value: 1 },
-  { name: "Finished", value: 5 },
-];
-
-const COURSES = ["Frontend", "Kampyuter Savodxonligi", "MULTILEVEL", "Math for kids", "KIDS English", "Ona tili Milliy sertifikat", "Speaking Course", "Matematika", "Grammar", "IELTS"];
-const TEACHERS = ["Maftuna Po'latova", "Maksuda Abraykulova", "Shahzoda Safarova", "Odilbek Safarov", "Pardayev Jahongir"];
-const REASONS = ["Can't Afford", "Moving Away", "Can't handle", "Sababsiz", "Not Satisfied", "Finished"];
-const STATUSES = ["Active", "Archived", "Frozen"];
-
-// ---------- SelectBox ----------
-const SelectBox = ({ value, onChange, options, placeholder }: {
-  value: string; onChange: (v: string) => void; options: string[]; placeholder?: string;
-}) => {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
-  }, []);
-  return (
-    <div className="relative" ref={ref}>
-      <button type="button" onClick={() => setOpen(o => !o)}
-        className="flex items-center justify-between gap-2 border border-line rounded px-3 py-1.5 text-sm bg-surface text-left hover:border-line transition-colors min-w-[130px]">
-        <span className={value ? "text-body" : "text-muted"}>{value || placeholder}</span>
-        <FiChevronDown size={13} className="text-muted flex-shrink-0" />
-      </button>
-      {open && (
-        <div className="absolute left-0 top-full mt-1 bg-surface border border-line rounded-lg shadow-lg z-50 min-w-full py-1">
-          <button className="w-full text-left px-3 py-2 text-sm text-muted hover:bg-surface2"
-            onClick={() => { onChange(""); setOpen(false); }}>{placeholder}</button>
-          {options.map(opt => (
-            <button key={opt} type="button"
-              className="w-full text-left px-3 py-2 text-sm text-body hover:bg-surface2 whitespace-nowrap"
-              onClick={() => { onChange(opt); setOpen(false); }}>{opt}</button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+const count = (xs: string[]) => {
+  const m = new Map<string, number>();
+  for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1);
+  return [...m].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
 };
 
-// ---------- Custom XAxis tick (angled) ----------
-const AngledTick = (props: any) => {
-  const { x, y, payload } = props;
-  return (
-    <g transform={`translate(${x},${y})`}>
-      <text x={0} y={0} dy={8} textAnchor="end"
-        transform="rotate(-40)"
-        style={{ fontSize: 11, fill: "var(--muted)" }}>
-        {payload.value}
-      </text>
-    </g>
-  );
-};
-
-// ---------- Chart wrapper ----------
-const ChartCard = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <div className="bg-surface rounded-lg border border-line shadow-sm p-4">
-    <h2 className="text-sm font-semibold text-body mb-3">{title}</h2>
-    {children}
+const BarCard = ({ title, data }: { title: string; data: Array<{ name: string; value: number }> }) => (
+  <div className={`${CARD_CLS} p-4 min-w-0`}>
+    <p className="text-sm font-semibold text-ink mb-3">{title}</p>
+    {data.length === 0 ? (
+      <div className="flex items-center justify-center text-sm text-muted" style={{ height: 160 }}>No data</div>
+    ) : (
+      <ResponsiveContainer width="100%" height={Math.max(160, data.length * 36 + 24)}>
+        <BarChart data={data} layout="vertical" margin={{ top: 4, right: 32, left: 0, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border)" />
+          <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
+          <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 11, fill: "var(--text)" }} axisLine={false} tickLine={false} />
+          <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "var(--surface-2)" }} />
+          <Bar dataKey="value" fill="#5c7cfa" radius={[0, 3, 3, 0]} name="Students">
+            <LabelList dataKey="value" position="right" style={{ fontSize: 11, fill: "var(--text)" }} />
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    )}
   </div>
 );
 
-// ---------- Main Component ----------
 export const StudentsLeftGroup = () => {
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const { apiGroups, loading, loadError, refresh } = useData();
+  const all = useMemo(() => collectLeftStudents(apiGroups), [apiGroups]);
+
   const [course, setCourse] = useState("");
   const [teacher, setTeacher] = useState("");
-  const [reason, setReason] = useState("");
-  const [status, setStatus] = useState("");
 
-  const total = TEACHER_DATA.reduce((a, d) => a + d.value, 0);
+  const courseOptions = useMemo(() => [...new Set(all.map((r) => r.course))].sort(), [all]);
+  const teacherOptions = useMemo(() => [...new Set(all.map((r) => r.teacher))].sort(), [all]);
+  const rows = useMemo(
+    () => all.filter((r) => (!course || r.course === course) && (!teacher || r.teacher === teacher)),
+    [all, course, teacher],
+  );
+
+  const byTeacher = useMemo(() => count(rows.map((r) => r.teacher)), [rows]);
+  const byCourse = useMemo(() => count(rows.map((r) => r.course)), [rows]);
+  const byGroup = useMemo(() => count(rows.map((r) => r.group)), [rows]);
 
   return (
-    <div className="min-h-screen p-6 font-sans">
-      {/* Title */}
-      <div className="flex items-center gap-3 mb-5">
-        <h1 className="text-2xl font-semibold text-ink">Students left the group</h1>
-        <span className="text-sm text-muted">Quantity — {total}</span>
+    <div className="p-4 sm:p-6">
+      <PageTitle title="Students left the group" />
+
+      <Notice>The date and the reason of leaving are not recorded yet, so this report counts all students who were removed from their groups.</Notice>
+
+      <LoadState loading={loading} error={loadError} onRetry={() => void refresh()} hasData={apiGroups.length > 0} />
+
+      <div className={`${CARD_CLS} px-5 py-4 mb-4`}>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <Field label="Course"><SelectInput value={course} onChange={setCourse} options={courseOptions} /></Field>
+          <Field label="Teacher"><SelectInput value={teacher} onChange={setTeacher} options={teacherOptions} /></Field>
+          <div>
+            <button type="button" className={BTN_GHOST + " w-full"} onClick={() => { setCourse(""); setTeacher(""); }}>Reset</button>
+          </div>
+        </div>
       </div>
 
-      {/* Filter bar */}
-      <div className="flex items-center gap-2 flex-wrap mb-5">
-        <div className="relative">
-          <FiCalendar className="absolute left-2 top-1/2 -translate-y-1/2 text-muted" size={13} />
-          <input type="text" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
-            placeholder="Date from"
-            className="border border-line rounded px-3 py-1.5 pl-7 text-sm bg-surface focus:outline-none focus:border-blue-400 w-36 text-body placeholder-muted" />
-        </div>
-        <div className="relative">
-          <FiCalendar className="absolute left-2 top-1/2 -translate-y-1/2 text-muted" size={13} />
-          <input type="text" value={dateTo} onChange={e => setDateTo(e.target.value)}
-            placeholder="Date to"
-            className="border border-line rounded px-3 py-1.5 pl-7 text-sm bg-surface focus:outline-none focus:border-blue-400 w-36 text-body placeholder-muted" />
-        </div>
-        <SelectBox value={course} onChange={setCourse} options={COURSES} placeholder="Course" />
-        <SelectBox value={teacher} onChange={setTeacher} options={TEACHERS} placeholder="Teachers" />
-        <SelectBox value={reason} onChange={setReason} options={REASONS} placeholder="Reasons for archiving" />
-        <SelectBox value={status} onChange={setStatus} options={STATUSES} placeholder="Status" />
-        <button className="bg-blue-700 hover:bg-blue-800 text-white rounded px-5 py-1.5 text-sm font-medium transition-colors">
-          Filter
-        </button>
-        <button className="border border-line bg-surface hover:bg-surface2 rounded p-1.5 text-muted transition-colors">
-          <FiRefreshCw size={15} />
-        </button>
+      <div className="mb-4 max-w-sm">
+        <StatCard label="Students left the group" tone="danger" value={rows.length} />
       </div>
 
-      {/* Charts grid */}
-      <div className="grid grid-cols-2 gap-4">
-        {/* Ustoz kesimida */}
-        <ChartCard title="Ustoz kesimida">
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={TEACHER_DATA} margin={{ top: 20, right: 10, bottom: 90, left: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-              <XAxis dataKey="name" tick={<AngledTick />} interval={0} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-              <Tooltip />
-              <Bar dataKey="value" fill="#4caf7d" radius={[2, 2, 0, 0]}>
-                <LabelList dataKey="value" position="top" style={{ fontSize: 11, fill: "#4caf7d", fontWeight: 600 }} />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        {/* Kurs kesimida */}
-        <ChartCard title="Kurs kesimida">
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={COURSE_DATA} margin={{ top: 20, right: 10, bottom: 90, left: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-              <XAxis dataKey="name" tick={<AngledTick />} interval={0} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-              <Tooltip />
-              <Bar dataKey="value" fill="#ef6c5a" radius={[2, 2, 0, 0]}>
-                <LabelList dataKey="value" position="top" style={{ fontSize: 11, fill: "#ef6c5a", fontWeight: 600 }} />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        {/* Oylik kesimida */}
-        <ChartCard title="Oylik kesimida">
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={MONTHLY_DATA} margin={{ top: 20, right: 10, bottom: 30, left: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-              <XAxis dataKey="name" tick={{ fontSize: 12, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-              <Tooltip />
-              <Bar dataKey="value" fill="#00bcd4" radius={[2, 2, 0, 0]} barSize={200}>
-                <LabelList dataKey="value" position="top" style={{ fontSize: 12, fill: "#00bcd4", fontWeight: 600 }} />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        {/* Sabab kesimida */}
-        <ChartCard title="Sabab kesimida">
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={REASON_DATA} margin={{ top: 20, right: 10, bottom: 30, left: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-              <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-              <Tooltip />
-              <Bar dataKey="value" fill="#7c3aed" radius={[2, 2, 0, 0]}>
-                <LabelList dataKey="value" position="top" style={{ fontSize: 11, fill: "#7c3aed", fontWeight: 600 }} />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <BarCard title="By teacher" data={byTeacher} />
+        <BarCard title="By course" data={byCourse} />
+        <BarCard title="By group" data={byGroup} />
       </div>
     </div>
   );

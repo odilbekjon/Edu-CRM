@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PreviewNotice } from "../../../common";
 import { Box, Typography, TextField, Paper } from "@mui/material";
 
 interface Question {
@@ -15,7 +16,7 @@ interface Section {
 const sections: Section[] = [
   {
     name: "Marketing",
-    color: "#fef9e7",
+    color: "rgba(245,200,66,0.16)",
     questions: [
       { id: "m1", text: "Annual marketing strategy structured" },
       { id: "m2", text: "Every quarter and monthly marketing plans are available" },
@@ -35,7 +36,7 @@ const sections: Section[] = [
   },
   {
     name: "Sales",
-    color: "#eaf4ea",
+    color: "rgba(52,168,83,0.16)",
     questions: [
       { id: "s1", text: "There is a sales department" },
       { id: "s2", text: "The work of the sales department is separate from the administrative department" },
@@ -50,7 +51,7 @@ const sections: Section[] = [
   },
   {
     name: "Service",
-    color: "#fdecea",
+    color: "rgba(229,72,77,0.14)",
     questions: [
       { id: "sv1", text: "Service department is formed separately" },
       { id: "sv2", text: "The responsibilities of the department employees are clearly spelled out" },
@@ -65,7 +66,7 @@ const sections: Section[] = [
   },
   {
     name: "Finance",
-    color: "#f0f0f0",
+    color: "rgba(128,128,128,0.16)",
     questions: [
       { id: "f1", text: "Financial timetable" },
       { id: "f2", text: "Costs come with a flat rate" },
@@ -77,7 +78,7 @@ const sections: Section[] = [
   },
   {
     name: "Administrative",
-    color: "#fdf3e7",
+    color: "rgba(245,166,35,0.16)",
     questions: [
       { id: "a1", text: "Search and recruitment of personnel are automated" },
       { id: "a2", text: "Employee responsibilities are spelled out" },
@@ -113,7 +114,7 @@ export const Roadmap = () => {
       sx={{
         display: "grid",
         gridTemplateColumns: "80px 1fr 180px 180px 1fr",
-        bgcolor: "#cdd5e8",
+        bgcolor: "var(--primary-tint)",
         borderRadius: "4px 4px 0 0",
         mb: 0,
       }}
@@ -128,7 +129,7 @@ export const Roadmap = () => {
       </Box>
       <Box sx={{ p: 1.5 }}>
         <Typography fontSize={13} color="var(--text)" mb={0.5}>Your score:</Typography>
-        <Box sx={{ bgcolor: "#f5c842", borderRadius: 1, py: 0.6, px: 1, textAlign: "center" }}>
+        <Box sx={{ bgcolor: "#f5c842", color: "#1a1a1a", borderRadius: 1, py: 0.6, px: 1, textAlign: "center" }}>
           <Typography fontWeight={600} fontSize={14}>{totalScore.toFixed(1)}</Typography>
         </Box>
       </Box>
@@ -137,10 +138,13 @@ export const Roadmap = () => {
   );
 
   return (
-    <Box sx={{ p: 3, bgcolor: "transparent", minHeight: "100%" }}>
-      <Typography variant="h5" fontWeight={400} mb={3}>Audit</Typography>
+    <Box sx={{ p: { xs: 2, md: 3 }, bgcolor: "transparent", minHeight: "100%" }}>
+      <Typography variant="h5" fontWeight={400} mb={2}>Audit</Typography>
 
-      <Paper elevation={0} variant="outlined" sx={{ borderRadius: 2, overflow: "hidden" }}>
+      <PreviewNotice>This self-assessment is a calculator only: the scores are not saved.</PreviewNotice>
+
+      <Box sx={{ overflowX: "auto" }}>
+      <Paper elevation={0} variant="outlined" sx={{ borderRadius: 2, overflow: "hidden", minWidth: 760 }}>
         {/* Top score header */}
         <ScoreHeader />
 
@@ -243,7 +247,7 @@ export const Roadmap = () => {
           sx={{
             display: "grid",
             gridTemplateColumns: "80px 1fr 180px 180px 1fr",
-            bgcolor: "#cdd5e8",
+            bgcolor: "var(--primary-tint)",
             borderTop: "1px solid var(--border-strong)",
           }}
         >
@@ -257,13 +261,14 @@ export const Roadmap = () => {
           </Box>
           <Box sx={{ p: 1.5 }}>
             <Typography fontSize={13} color="var(--text)" mb={0.5}>Your score:</Typography>
-            <Box sx={{ bgcolor: "#f5c842", borderRadius: 1, py: 0.6, px: 1, textAlign: "center" }}>
+            <Box sx={{ bgcolor: "#f5c842", color: "#1a1a1a", borderRadius: 1, py: 0.6, px: 1, textAlign: "center" }}>
               <Typography fontWeight={600} fontSize={14}>{totalScore.toFixed(1)}</Typography>
             </Box>
           </Box>
           <Box />
         </Box>
       </Paper>
+      </Box>
     </Box>
   );
 };

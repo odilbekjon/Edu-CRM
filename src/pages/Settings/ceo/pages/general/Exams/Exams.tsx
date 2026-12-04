@@ -1,44 +1,46 @@
+import { useState } from "react";
+
+const OPTIONS = [
+  { key: "active", label: "Exams: show active students" },
+  { key: "trial", label: "Exams: show students in a trial lesson" },
+  { key: "archived", label: "Exams: show archived students" },
+  { key: "frozen", label: "Exams: show frozen students" },
+  { key: "deleted", label: "Exams: show deleted students" },
+];
 
 const Exams = () => {
-  return (
-    <div className="p-5"> 
-        <h1 className="text-2xl ">Exams</h1>
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
 
-      <div>
-          <div className="flex flex-col items-start mt-5">
-              <label className="" htmlFor="showActiveStudents">
-                Exams: show active students
-              </label>
-              <input className="mt-2" type="checkbox" id="showActiveStudents" />
-          </div>
-           <div className="flex flex-col items-start mt-5">
-              <label className="" htmlFor="showActiveStudents">
-                Exams: show students in a trial lesson
-              </label>
-              <input className="mt-2" type="checkbox" id="showActiveStudents" />
-          </div>
-           <div className="flex flex-col items-start mt-5">
-              <label className="" htmlFor="showActiveStudents">
-                Exams: show archived students
-              </label>
-              <input className="mt-2" type="checkbox" id="showActiveStudents" />
-          </div>
-           <div className="flex flex-col items-start mt-5">
-              <label className="" htmlFor="showActiveStudents">
-                Exams: show frozen students
-              </label>
-              <input className="mt-2" type="checkbox" id="showActiveStudents" />
-          </div>
-           <div className="flex flex-col items-start mt-5">
-              <label className="" htmlFor="showActiveStudents">
-                Exams: show deleted students
-              </label>
-              <input className="mt-2" type="checkbox" id="showActiveStudents" />
-          </div>
-          <button className="bg-blue-900 text-white py-2 px-4  mt-5 rounded-2xl ">Save</button>
+  return (
+    <div className="p-4 md:p-5">
+      <h1 className="text-xl md:text-2xl font-semibold text-ink">Exams</h1>
+
+      <div className="mt-5 flex flex-col gap-4">
+        {OPTIONS.map((o) => (
+          <label key={o.key} htmlFor={`exams-${o.key}`} className="flex items-center gap-3 text-sm text-body cursor-pointer">
+            <input
+              id={`exams-${o.key}`}
+              type="checkbox"
+              checked={!!checked[o.key]}
+              onChange={(e) => setChecked((c) => ({ ...c, [o.key]: e.target.checked }))}
+              className="w-4 h-4 accent-[color:var(--primary)]"
+            />
+            <span>{o.label}</span>
+          </label>
+        ))}
+        <div>
+          <button
+            type="button"
+            disabled
+            title="Coming soon"
+            className="bg-[color:var(--primary)] text-white py-2 px-6 rounded-full text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Save
+          </button>
+        </div>
       </div>
     </div>
-  )
+  );
 };
 
 export default Exams;

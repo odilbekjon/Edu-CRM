@@ -13,6 +13,7 @@ import {
 } from "@mui/material";
 import { leadsApi, errorMessage, formatPhone, type ApiLead } from "../../api";
 import { useToast } from "../../Context/ToastContext";
+import { tr } from "../../i18n";
 import { FiList, FiMoreHorizontal, FiInfo, FiClock } from "react-icons/fi";
 import { HiOutlineUserAdd } from "react-icons/hi";
 
@@ -75,20 +76,24 @@ const AddForm = ({ onSave, onClose }: AddFormProps) => {
   const [section, setSection] = useState("");
   const [comment, setComment] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  // onClose ota komponentda har renderda yangi funksiya: dependency qilsak, listener har renderda qayta ulanib,
+  // 100ms kechikish ichida bosishlar e'tiborsiz qolardi
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; });
 
   useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
+    const handleClick = (e: PointerEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose();
+        onCloseRef.current();
       }
     };
     // slight delay so the open-click doesn't immediately close it
-    const t = setTimeout(() => document.addEventListener("mousedown", handleClick), 100);
+    const t = setTimeout(() => document.addEventListener("pointerdown", handleClick), 100);
     return () => {
       clearTimeout(t);
-      document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("pointerdown", handleClick);
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <Paper
@@ -161,11 +166,18 @@ export const Sections = () => {
   const [activeFormCol, setActiveFormCol] = useState<ColumnKey | null>(null);
   const [menu, setMenu] = useState<{ el: HTMLElement; card: LeadCard } | null>(null);
 
+  // Komponent yopilgandan keyin kelgan javob state'ni yangilamasligi uchun
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+
   const load = () =>
     leadsApi
       .list()
-      .then((rows) => setCards(rows.map(toCard).filter((c): c is LeadCard => c !== null).reverse()))
-      .catch((e) => toast(errorMessage(e), "error"));
+      .then((rows) => alive.current && setCards(rows.map(toCard).filter((c): c is LeadCard => c !== null).reverse()))
+      .catch((e) => alive.current && toast(errorMessage(e), "error"));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, []);
 
@@ -203,7 +215,11 @@ export const Sections = () => {
         border: "0.5px solid",
         borderColor: "divider",
         borderRadius: 2,
-        overflow: "hidden",
+        // Tor ekranda ustunlar siqilib ketmaydi: har biri kamida 260px, kerak bo'lsa doska gorizontal aylanadi
+        overflowX: "auto",
+        overflowY: "hidden",
+        scrollSnapType: { xs: "x proximity", md: "none" },
+        maxWidth: "100%",
         backgroundColor: "var(--surface)",
         minHeight: 500,
       }}
@@ -215,7 +231,9 @@ export const Sections = () => {
           <Box
             key={col}
             sx={{
-              flex: 1,
+              flex: "1 0 260px",
+              minWidth: 0,
+              scrollSnapAlign: "start",
               borderRight: i < 2 ? "0.5px solid" : "none",
               borderColor: "divider",
               display: "flex",
@@ -265,6 +283,8 @@ export const Sections = () => {
               <Button
                 fullWidth
                 variant="contained"
+                aria-label="Add lead"
+                aria-expanded={activeFormCol === col}
                 onClick={() =>
                   setActiveFormCol(activeFormCol === col ? null : col)
                 }
@@ -272,7 +292,8 @@ export const Sections = () => {
                   backgroundColor: "var(--primary)",
                   minHeight: 40,
                   borderRadius: 1,
-                  "&:hover": { backgroundColor: "var(--primary)" },
+                  flexShrink: 0,
+                  "&:hover": { backgroundColor: "var(--primary-dark)" },
                 }}
               >
                 <HiOutlineUserAdd size={20} />
@@ -294,7 +315,7 @@ export const Sections = () => {
                   sx={{
                     borderRadius: 1.5,
                     overflow: "hidden",
-                    "&:hover": { borderColor: "var(--primary)", boxShadow: "0 1px 6px rgba(33,150,243,0.10)" },
+                    "&:hover": { borderColor: "var(--primary)", boxShadow: "var(--shadow-sm)" },
                     transition: "border-color 0.15s, box-shadow 0.15s",
                   }}
                 >
@@ -353,7 +374,13 @@ export const Sections = () => {
                       <IconButton size="small" sx={{ p: 0.25, color: "text.disabled" }}>
                         <FiClock size={13} />
                       </IconButton>
-                      <IconButton size="small" sx={{ p: 0.25, color: "text.disabled" }} onClick={(e) => setMenu({ el: e.currentTarget, card })}>
+                      <IconButton
+                        size="small"
+                        aria-label="More actions"
+                        aria-haspopup="menu"
+                        sx={{ p: 0.75, m: -0.5, color: "text.disabled" }}
+                        onClick={(e) => setMenu({ el: e.currentTarget, card })}
+                      >
                         <FiMoreHorizontal size={13} />
                       </IconButton>
                     </Box>
@@ -444,7 +471,7 @@ export const Sections = () => {
           onClick={() => {
             const id = menu!.card.id;
             setMenu(null);
-            if (window.confirm("Lead o'chirilsinmi?")) act(() => leadsApi.remove(id), "O'chirildi");
+            if (window.confirm(tr("Lead o'chirilsinmi?"))) act(() => leadsApi.remove(id), "O'chirildi");
           }}
         >
           Delete

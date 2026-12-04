@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PreviewNotice } from "../../../common";
 import {
   Box,
   Typography,
@@ -99,7 +100,8 @@ export const Billing = () => {
   const [period, setPeriod] = useState("");
 
   return (
-    <Box sx={{ p: 2, bgcolor: "transparent", minHeight: "100%" }}>
+    <Box sx={{ p: { xs: 2, md: 3 }, bgcolor: "transparent", minHeight: "100%" }}>
+      <PreviewNotice>Billing is not connected yet. The license date, plans and payment history below are sample data (coming soon).</PreviewNotice>
       {/* License validity banner */}
       <Paper
         variant="outlined"
@@ -117,7 +119,7 @@ export const Billing = () => {
       {/* Main content row */}
       <Box sx={{ display: "flex", gap: 2, alignItems: "flex-start", flexWrap: "wrap" }}>
         {/* Left: Payment form + History */}
-        <Box sx={{ width: 580, flexShrink: 0 }}>
+        <Box sx={{ width: { xs: "100%", lg: 580 }, flexShrink: 0 }}>
           {/* Payment form */}
           <Paper elevation={0} variant="outlined" sx={{ p: 3, borderRadius: 2, mb: 2 }}>
             <Typography fontWeight={500} fontSize={16} mb={2.5}>
@@ -147,6 +149,8 @@ export const Billing = () => {
             </Select>
 
             <Button
+              disabled
+              title="Coming soon"
               variant="contained"
               sx={{
                 bgcolor: "var(--primary)",

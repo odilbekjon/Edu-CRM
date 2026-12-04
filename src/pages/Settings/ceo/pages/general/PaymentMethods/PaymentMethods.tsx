@@ -81,28 +81,28 @@ const ServiceColumn = ({ title }: { title: string }) => {
 
 // ── Main component ──
 const PaymentMethods = () => {
-  const [companyLink] = useState("https://api.modme.uz/v1/payme_billing/5281");
+  const [companyLink] = useState("");
   const [merchantId, setMerchantId] = useState("");
-  const [username, setUsername] = useState("97 531 68 62");
-  const [password, setPassword] = useState("····");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [midtransServer, setMidtransServer] = useState("");
   const [midtransClient, setMidtransClient] = useState("");
 
   return (
-    <Box sx={{ flex: 1, p: 5, maxWidth: 1200 }}>
+    <Box sx={{ flex: 1, p: { xs: 2, md: 5 }, maxWidth: 1200 }}>
       <Typography variant="h5" sx={{ fontWeight: 600, mb: 3, color: "var(--ink)" }}>
         Payment methods
       </Typography>
 
       {/* ── Row 1: 3 service ID cards ── */}
-      <Box sx={{ display: "flex", gap: 2, mb: 3 }}>
+      <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, gap: 3, mb: 3 }}>
         <ServiceColumn title="Payme merchant ID" />
         <ServiceColumn title="Uzum service ID" />
         <ServiceColumn title="Click service ID" />
       </Box>
 
       {/* ── Row 2: Payme + Midtrans ── */}
-      <Box sx={{ display: "flex", gap: 2, alignItems: "flex-start" }}>
+      <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, gap: 3, alignItems: { md: "flex-start" } }}>
         {/* Payme section */}
         <FieldCard title="Payme">
           <Box sx={{ display: "flex", flexDirection: "column", gap: 2, mt: 0.5, flex: 1 }}>
@@ -178,7 +178,7 @@ const PaymentMethods = () => {
         </FieldCard>
 
         {/* Midtrans section */}
-        <Box sx={{ width: 360, flexShrink: 0 }}>
+        <Box sx={{ width: { xs: "100%", md: 360 }, flexShrink: 0 }}>
           <FieldCard title="Midtrans">
             <Box sx={{ display: "flex", flexDirection: "column", gap: 2, mt: 0.5 }}>
               <Box>
@@ -219,7 +219,7 @@ const PaymentMethods = () => {
 
       {/* ── Save ── */}
       <Box sx={{ mt: 4 }}>
-        <Button
+        <Button disabled title="Coming soon"
           variant="contained"
           sx={{
             background: "var(--primary)",

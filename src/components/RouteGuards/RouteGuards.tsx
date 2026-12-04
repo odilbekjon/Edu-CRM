@@ -4,8 +4,18 @@ import { useAuth } from "../../Context/AuthContext";
 import type { Role } from "../../api";
 
 const FullScreenSpinner = () => (
-  <Box sx={{ minHeight: "100vh", display: "grid", placeItems: "center", bgcolor: "var(--bg)" }}>
-    <CircularProgress />
+  <Box
+    role="status"
+    aria-live="polite"
+    sx={{
+      minHeight: "100vh",
+      "@supports (height: 100dvh)": { minHeight: "100dvh" },
+      display: "grid",
+      placeItems: "center",
+      bgcolor: "var(--bg)",
+    }}
+  >
+    <CircularProgress aria-label="Loading" />
   </Box>
 );
 
@@ -32,7 +42,7 @@ export const RequireRole = ({ roles }: { roles: Role[] }) => {
   if (!user) return null;
   if (!roles.includes(user.role)) {
     return (
-      <Box sx={{ p: 6, textAlign: "center" }}>
+      <Box sx={{ p: { xs: 3, md: 6 }, textAlign: "center" }}>
         <Typography variant="h5" sx={{ mb: 1 }}>Ruxsat yo'q</Typography>
         <Typography color="text.secondary">Bu bo'limga kirish uchun sizning rolingizda huquq yo'q.</Typography>
       </Box>

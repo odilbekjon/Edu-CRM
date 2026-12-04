@@ -67,4 +67,19 @@ export const EXTRA: Entry[] = [
   [". These variables do not affect SMS sent manually using SMS shablons.", ". Bu o'zgaruvchilar SMS shablonlari yordamida qo'lda yuborilgan SMS larga ta'sir qilmaydi.", ". Эти переменные не влияют на SMS, отправленные вручную по шаблонам."],
   ["There is a director's position, the business owner intervenes at the strategy level", "Direktor lavozimi mavjud, biznes egasi strategiya darajasida aralashadi", "Есть должность директора, владелец бизнеса вмешивается на уровне стратегии"],
   ["The issues in the report about students who left the learning center have been fixed. Additionally, new necessary columns and filters have been added to the table. Starting from 18.02.2025, all students removed from the group will be recorded in the \"New Table,\" and they will no longer be added to the old table. To see data before 18.02.2025, go to the old table.", "O'quv markazini tark etgan o'quvchilar hisobotidagi muammolar tuzatildi. Shuningdek, jadvalga yangi kerakli ustunlar va filtrlar qo'shildi. 18.02.2025 dan boshlab guruhdan chiqarilgan barcha o'quvchilar \"Yangi jadval\"ga yoziladi va eski jadvalga qo'shilmaydi. 18.02.2025 gacha bo'lgan ma'lumotlarni ko'rish uchun eski jadvalga o'ting.", "Исправлены проблемы в отчёте об учениках, покинувших учебный центр. Также в таблицу добавлены необходимые колонки и фильтры. С 18.02.2025 все ученики, удалённые из группы, записываются в «Новую таблицу» и больше не добавляются в старую. Чтобы увидеть данные до 18.02.2025, перейдите в старую таблицу."],
+
+  /* ── Teachers / Reports (lead) ── */
+  ["{0} teachers", "{0} ta o'qituvchi", "Преподавателей: {0}"],
+  ["Coming soon", "Tez orada", "Скоро"],
+  ["Retry", "Qayta urinish", "Повторить"],
+  ["Salary percent (%)", "Maosh ulushi (%)", "Процент зарплаты (%)"],
+  ["New password (optional)", "Yangi parol (ixtiyoriy)", "Новый пароль (необязательно)"],
+  ["Password (optional)", "Parol (ixtiyoriy)", "Пароль (необязательно)"],
+  ["This teacher still has groups. Move the groups to another teacher before deleting.", "Bu o'qituvchining guruhlari bor. O'chirishdan oldin guruhlarni boshqa o'qituvchiga o'tkazing.", "У этого преподавателя ещё есть группы. Перед удалением передайте группы другому преподавателю."],
+  ["Name must be at least 2 characters", "Ism kamida 2 belgidan iborat bo'lishi kerak", "Имя должно содержать минимум 2 символа"],
+  ["Phone number must have 9 digits", "Telefon raqam 9 ta raqamdan iborat bo'lishi kerak", "Номер телефона должен состоять из 9 цифр"],
+  ["Percent must be between 0 and 100", "Foiz 0 dan 100 gacha bo'lishi kerak", "Процент должен быть от 0 до 100"],
+  ["Password must be at least 4 characters", "Parol kamida 4 belgidan iborat bo'lishi kerak", "Пароль должен содержать минимум 4 символа"],
+  ["Quantity — {0}", "Soni — {0}", "Количество — {0}"],
+  ["✓ — attendance was marked in one of the teacher's groups that day (lesson held). ✗ — a scheduled lesson in the past without marked attendance.", "✓ — shu kuni o'qituvchining biror guruhida davomat belgilangan (dars o'tgan). ✗ — o'tgan kunda rejalashtirilgan, lekin davomat belgilanmagan dars.", "✓ — в этот день в одной из групп преподавателя отмечена посещаемость (урок проведён). ✗ — запланированный урок в прошлом без отметки посещаемости."],
 ];

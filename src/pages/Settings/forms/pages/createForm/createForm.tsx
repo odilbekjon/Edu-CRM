@@ -1,458 +1,269 @@
-// CreateForm.tsx
-import { useState } from "react";
-import {
-  Box, Button,  FormControl, FormControlLabel,
-  MenuItem, Radio, Select, TextField, Typography,
-  Paper, IconButton,
-} from "@mui/material";
+import { useMemo, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { FiPlus } from "react-icons/fi";
 import { MdClose } from "react-icons/md";
-import { useParams } from "react-router-dom";
-
-// ─── Types ────────────────────────────────────────────────────────────────────
-type BlockType = "One of the list" | "Short answer" | "Long answer";
-interface Answer { id: number; label: string; }
-interface Block { id: number; type: BlockType; question: string; answers: Answer[]; isRequired: boolean; }
+import { useData } from "../../../../../Context/DataContext";
+import { useToast } from "../../../../../Context/ToastContext";
+import { BTN_GHOST, BTN_PRIMARY, CARD_CLS, FIELD_CLS } from "../../../../Finance/lib";
+import { Field, SelectInput, TextInput } from "../../../../Finance/ui";
+import { PreviewNotice } from "../../../common";
+import { readLocalItem, useLocalList } from "../../../useLocalList";
+import { FORMS_KEY, type Block, type BlockType, type FormKind, type FormRecord } from "../../formTypes";
 
 const BLOCK_TYPES: BlockType[] = ["One of the list", "Short answer", "Long answer"];
-const TEAL = "#4a7fa5";
-const TEAL_DARK = "var(--primary)";
+const SECTIONS = ["Leads", "Expectation", "Set"];
+const SOURCES = ["Instagram", "Telegram", "Facebook", "Referral", "Website", "Other"];
+const FIXED_FIELDS = ["To'liq ism familyangiz ?", "Telefon raqamingiz ?"];
 
-const defaultBlock = (): Block => ({
-  id: Date.now(),
+const newBlock = (): Block => ({
+  id: Date.now() + Math.floor(Math.random() * 1000),
   type: "One of the list",
   question: "Choose of the Answers",
   answers: [{ id: 1, label: "Answer 1" }, { id: 2, label: "Answer 2" }],
   isRequired: true,
 });
 
-// ─── Shared field card ────────────────────────────────────────────────────────
-const FixedFieldCard = ({ index, label }: { index: number; label: string }) => (
-  <Paper
-    variant="outlined"
-    sx={{ borderRadius: 2, mb: 1.5, overflow: "hidden", border: "1px solid var(--border)" }}
-  >
-    <Box sx={{ px: 2, py: 1, backgroundColor: "var(--surface)", borderBottom: "1px solid var(--border)" }}>
-      <Typography sx={{ fontWeight: 600, color: "var(--text)", fontSize: "0.85rem" }}>{index}</Typography>
-    </Box>
-    <Box sx={{ px: 2.5, py: 1.8 }}>
-      <Typography sx={{ fontWeight: 600, fontSize: "0.95rem", color: "var(--ink)" }}>
-        <span style={{ color: "red", marginRight: 6 }}>*</span>{label}
-      </Typography>
-    </Box>
-  </Paper>
+interface Draft {
+  name: string;
+  branch: string;
+  section: string;
+  source: string;
+  blocks: Block[];
+}
+
+const emptyDraft = (kind: FormKind): Draft => ({
+  name: "", branch: "", section: "", source: "", blocks: kind === "simple" ? [newBlock()] : [],
+});
+
+/** O'ng tomondagi jonli ko'rinish */
+const Preview = ({ draft, kind }: { draft: Draft; kind: FormKind }) => (
+  <div className={`${CARD_CLS} p-5 sm:p-6`}>
+    <h2 className={`text-lg font-semibold mb-5 ${draft.name ? "text-ink" : "text-muted"}`}>{draft.name || "Enter form name"}</h2>
+
+    {kind === "lead" &&
+      FIXED_FIELDS.map((label) => (
+        <div key={label} className="mb-4">
+          <p className="mb-1.5 text-sm text-body">{label}<span className="text-red-500 ml-1">*</span></p>
+          <input disabled readOnly value={label.startsWith("Telefon") ? "+998" : ""} className={FIELD_CLS} aria-label={label} />
+        </div>
+      ))}
+
+    {draft.blocks.map((block) => (
+      <div key={block.id} className="mb-4">
+        <p className="mb-1.5 text-sm text-body">{block.question}{block.isRequired && <span className="text-red-500 ml-1">*</span>}</p>
+        {block.type === "One of the list" && (
+          <div className="flex flex-wrap gap-x-5 gap-y-1.5">
+            {block.answers.map((a) => (
+              <label key={a.id} className="flex items-center gap-1.5 text-sm text-body">
+                <input type="radio" disabled name={`p-${block.id}`} /> {a.label}
+              </label>
+            ))}
+          </div>
+        )}
+        {block.type === "Short answer" && <input disabled className={FIELD_CLS} aria-label={block.question} />}
+        {block.type === "Long answer" && <textarea disabled rows={3} className={FIELD_CLS} aria-label={block.question} />}
+      </div>
+    ))}
+
+    <button type="button" disabled className={BTN_PRIMARY + " !rounded-full !px-6 mt-1"}>Submit</button>
+  </div>
 );
 
-// ─── Lead Form Editor ─────────────────────────────────────────────────────────
-function LeadFormEditor() {
-  const [formName, setFormName] = useState("");
-  const [branch, setBranch] = useState("");
-  const [section, setSection] = useState("");
-  const [leadSource, setLeadSource] = useState("");
-  const [blocks, setBlocks] = useState<Block[]>([]);
-
-  const addBlock = () => setBlocks((prev) => [...prev, { ...defaultBlock(), id: Date.now() }]);
-  const removeBlock = (id: number) => setBlocks((prev) => prev.filter((b) => b.id !== id));
-  const updateBlock = (id: number, patch: Partial<Block>) =>
-    setBlocks((prev) => prev.map((b) => (b.id === id ? { ...b, ...patch } : b)));
-  const addAnswer = (blockId: number) =>
-    setBlocks((prev) =>
-      prev.map((b) =>
-        b.id === blockId
-          ? { ...b, answers: [...b.answers, { id: Date.now(), label: `Answer ${b.answers.length + 1}` }] }
-          : b
-      )
-    );
-  const removeAnswer = (blockId: number, answerId: number) =>
-    setBlocks((prev) =>
-      prev.map((b) =>
-        b.id === blockId ? { ...b, answers: b.answers.filter((a) => a.id !== answerId) } : b
-      )
-    );
-  const updateAnswer = (blockId: number, answerId: number, label: string) =>
-    setBlocks((prev) =>
-      prev.map((b) =>
-        b.id === blockId
-          ? { ...b, answers: b.answers.map((a) => (a.id === answerId ? { ...a, label } : a)) }
-          : b
-      )
-    );
-
-  const fixedFields = ["To'liq ism familyangiz ?", "Telefon raqamingiz ?"];
-
-  // Preview
-  const Preview = () => (
-    <Paper
-      elevation={0}
-      sx={{ p: 4, borderRadius: 3, backgroundColor: "var(--surface)", border: "1px solid var(--border)" }}
-    >
-      <Typography variant="h6" sx={{ mb: 3, color: formName ? "var(--ink)" : "var(--muted)", fontWeight: 600, fontSize: "1.1rem" }}>
-        {formName || "Enter form name"}
-      </Typography>
-
-      {/* Fixed preview fields */}
-      <Box sx={{ mb: 2.5 }}>
-        <Typography sx={{ mb: 0.8, fontSize: "0.85rem", color: "var(--text)" }}>
-          To'liq ism familyangiz ?<span style={{ color: "red", marginLeft: 4 }}>*</span>
-        </Typography>
-        <TextField fullWidth size="small" variant="outlined" disabled sx={{ "& .MuiOutlinedInput-root": { borderRadius: 1 } }} />
-      </Box>
-      <Box sx={{ mb: 2.5 }}>
-        <Typography sx={{ mb: 0.8, fontSize: "0.85rem", color: "var(--text)" }}>
-          Telefon raqamingiz ?<span style={{ color: "red", marginLeft: 4 }}>*</span>
-        </Typography>
-        <TextField fullWidth size="small" defaultValue="+998" variant="outlined" InputProps={{ readOnly: true }} sx={{ "& .MuiOutlinedInput-root": { borderRadius: 1 } }} />
-      </Box>
-
-      {/* Dynamic blocks preview */}
-      {blocks.map((block) => (
-        <Box key={block.id} sx={{ mb: 2.5 }}>
-          <Typography sx={{ mb: 1, fontSize: "0.85rem", color: "var(--text)" }}>
-            {block.question}<span style={{ color: "red", marginLeft: 4 }}>*</span>
-          </Typography>
-          {block.type === "One of the list" && (
-            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
-              {block.answers.map((a) => (
-                <FormControlLabel
-                  key={a.id}
-                  value={a.label}
-                  control={<Radio size="small" sx={{ color: "var(--muted)", p: 0.5 }} />}
-                  label={<Typography sx={{ fontSize: "0.85rem", color: "var(--text)" }}>{a.label}</Typography>}
-                />
-              ))}
-            </Box>
-          )}
-          {block.type === "Short answer" && <TextField size="small" fullWidth variant="outlined" disabled />}
-          {block.type === "Long answer" && <TextField size="small" fullWidth multiline rows={3} variant="outlined" disabled />}
-        </Box>
-      ))}
-
-      <Button
-        variant="contained"
-        sx={{ mt: 1, backgroundColor: TEAL, borderRadius: "50px", px: 3, textTransform: "none", fontSize: "0.85rem", boxShadow: "none", "&:hover": { backgroundColor: TEAL_DARK, boxShadow: "none" } }}
-      >
-        Submit
-      </Button>
-    </Paper>
-  );
-
-  const selectSx = {
-    backgroundColor: "var(--surface)",
-    borderRadius: 1.5,
-    fontSize: "0.9rem",
-    "& .MuiOutlinedInput-notchedOutline": { borderColor: "var(--border)" },
-  };
-
-  return (
-    <Box sx={{ display: "flex", gap: 3, alignItems: "flex-start" }}>
-      {/* ── Left editor ── */}
-      <Box sx={{ flex: 1, minWidth: 0 }}>
-        {/* Form name */}
-        <TextField
-          fullWidth
-          placeholder="Enter form name"
-          value={formName}
-          onChange={(e) => setFormName(e.target.value)}
-          size="small"
-          sx={{ mb: 1.5, backgroundColor: "var(--surface)", borderRadius: 1.5, "& .MuiOutlinedInput-root": { borderRadius: 1.5, borderColor: "var(--border)" } }}
-        />
-
-        {/* Selects */}
-        <FormControl fullWidth size="small" sx={{ mb: 1.5 }}>
-          <Select value={branch} onChange={(e) => setBranch(e.target.value)} displayEmpty renderValue={(v) => v || <span style={{ color: "var(--muted)" }}>Select branch:</span>} sx={selectSx}>
-            <MenuItem value="ya_ielts">YA IELTS Campus</MenuItem>
-            <MenuItem value="branch2">Branch 2</MenuItem>
-          </Select>
-        </FormControl>
-        <FormControl fullWidth size="small" sx={{ mb: 1.5 }}>
-          <Select value={section} onChange={(e) => setSection(e.target.value)} displayEmpty renderValue={(v) => v || <span style={{ color: "var(--muted)" }}>input</span>} sx={selectSx}>
-            <MenuItem value="sec1">Section 1</MenuItem>
-            <MenuItem value="sec2">Section 2</MenuItem>
-          </Select>
-        </FormControl>
-        <FormControl fullWidth size="small" sx={{ mb: 2 }}>
-          <Select value={leadSource} onChange={(e) => setLeadSource(e.target.value)} displayEmpty renderValue={(v) => v || <span style={{ color: "var(--muted)" }}>Leads Sources</span>} sx={selectSx}>
-            <MenuItem value="src1">Source 1</MenuItem>
-            <MenuItem value="src2">Source 2</MenuItem>
-          </Select>
-        </FormControl>
-
-        {/* Fixed field cards */}
-        {fixedFields.map((label, i) => (
-          <FixedFieldCard key={i} index={i + 1} label={label} />
-        ))}
-
-        {/* Dynamic blocks */}
-        {blocks.map((block, idx) => (
-          <Paper
-            key={block.id}
-            variant="outlined"
-            sx={{ borderRadius: 2, mb: 1.5, overflow: "hidden", border: "1px solid var(--border)" }}
-          >
-            {/* Block header */}
-            <Box sx={{ display: "flex", alignItems: "center", px: 2, py: 1, gap: 2, backgroundColor: "var(--surface)", borderBottom: "1px solid var(--border)" }}>
-              <Typography sx={{ fontWeight: 600, color: "var(--text)", minWidth: 20, fontSize: "0.85rem" }}>
-                {fixedFields.length + idx + 1}
-              </Typography>
-              <FormControl size="small" sx={{ minWidth: 140 }}>
-                <Select
-                  value={block.type}
-                  onChange={(e) => updateBlock(block.id, { type: e.target.value as BlockType })}
-                  sx={{ fontSize: "0.85rem", "& .MuiOutlinedInput-notchedOutline": { borderColor: "var(--border)" } }}
-                >
-                  {BLOCK_TYPES.map((t) => <MenuItem key={t} value={t} sx={{ fontSize: "0.85rem" }}>{t}</MenuItem>)}
-                </Select>
-              </FormControl>
-              <Box sx={{ flex: 1 }} />
-              <IconButton size="small" onClick={() => removeBlock(block.id)} sx={{ color: "var(--muted)" }}>
-                <MdClose size={15} />
-              </IconButton>
-            </Box>
-
-            {/* Block body */}
-            <Box sx={{ p: 2.5 }}>
-              <TextField
-                fullWidth size="small"
-                value={block.question}
-                onChange={(e) => updateBlock(block.id, { question: e.target.value })}
-                variant="standard"
-                InputProps={{
-                  disableUnderline: true,
-                  startAdornment: <span style={{ color: "red", marginRight: 6, fontWeight: 700 }}>*</span>,
-                  style: { fontWeight: 600, fontSize: "0.95rem" },
-                }}
-                sx={{ mb: block.type === "One of the list" ? 1.5 : 0 }}
-              />
-
-              {block.type === "One of the list" && (
-                <Box>
-                  {block.answers.map((answer) => (
-                    <Box key={answer.id} sx={{ display: "flex", alignItems: "center", mb: 0.8 }}>
-                      <Radio size="small" disabled sx={{ color: "var(--muted)", p: 0.5 }} />
-                      <TextField
-                        size="small"
-                        value={answer.label}
-                        onChange={(e) => updateAnswer(block.id, answer.id, e.target.value)}
-                        variant="standard"
-                        InputProps={{ disableUnderline: true, style: { fontSize: "0.9rem" } }}
-                        sx={{ ml: 0.5, flex: 1 }}
-                      />
-                      {block.answers.length > 1 && (
-                        <IconButton size="small" onClick={() => removeAnswer(block.id, answer.id)} sx={{ color: "var(--muted)" }}>
-                          <MdClose size={13} />
-                        </IconButton>
-                      )}
-                    </Box>
-                  ))}
-                  <Button
-                    size="small"
-                    variant="contained"
-                    startIcon={<FiPlus size={13} />}
-                    onClick={() => addAnswer(block.id)}
-                    sx={{ mt: 1, backgroundColor: TEAL_DARK, borderRadius: "50px", textTransform: "none", boxShadow: "none", fontSize: "0.8rem", px: 2, "&:hover": { backgroundColor: TEAL, boxShadow: "none" } }}
-                  >
-                    Add answer
-                  </Button>
-                </Box>
-              )}
-            </Box>
-          </Paper>
-        ))}
-
-        {/* Add block */}
-        <Button
-          variant="contained"
-          startIcon={<FiPlus size={15} />}
-          onClick={addBlock}
-          sx={{ backgroundColor: TEAL_DARK, borderRadius: "50px", textTransform: "none", boxShadow: "none", px: 3, py: 1, fontSize: "0.85rem", mt: 0.5, "&:hover": { backgroundColor: TEAL, boxShadow: "none" } }}
-        >
-          Add block
-        </Button>
-      </Box>
-
-      {/* ── Right preview ── */}
-      <Box sx={{ width: 560, flexShrink: 0 }}>
-        <Preview />
-      </Box>
-    </Box>
-  );
-}
-
-// ─── Simple Form Editor ───────────────────────────────────────────────────────
-function SimpleFormEditor() {
-  const [formName, setFormName] = useState("");
-  const [branch, setBranch] = useState("");
-  const [blocks, setBlocks] = useState<Block[]>([defaultBlock()]);
-
-  const addBlock = () => setBlocks((prev) => [...prev, { ...defaultBlock(), id: Date.now() }]);
-  const removeBlock = (id: number) => setBlocks((prev) => prev.filter((b) => b.id !== id));
-  const updateBlock = (id: number, patch: Partial<Block>) =>
-    setBlocks((prev) => prev.map((b) => (b.id === id ? { ...b, ...patch } : b)));
-  const addAnswer = (blockId: number) =>
-    setBlocks((prev) =>
-      prev.map((b) =>
-        b.id === blockId
-          ? { ...b, answers: [...b.answers, { id: Date.now(), label: `Answer ${b.answers.length + 1}` }] }
-          : b
-      )
-    );
-  const removeAnswer = (blockId: number, answerId: number) =>
-    setBlocks((prev) =>
-      prev.map((b) =>
-        b.id === blockId ? { ...b, answers: b.answers.filter((a) => a.id !== answerId) } : b
-      )
-    );
-  const updateAnswer = (blockId: number, answerId: number, label: string) =>
-    setBlocks((prev) =>
-      prev.map((b) =>
-        b.id === blockId
-          ? { ...b, answers: b.answers.map((a) => (a.id === answerId ? { ...a, label } : a)) }
-          : b
-      )
-    );
-
-  const Preview = () => (
-    <Paper elevation={0} sx={{ p: 4, borderRadius: 3, backgroundColor: "var(--surface)", border: "1px solid var(--border)" }}>
-      <Typography variant="h6" sx={{ mb: 3, color: formName ? "var(--ink)" : "var(--muted)", fontWeight: 600, fontSize: "1.1rem" }}>
-        {formName || "Enter form name"}
-      </Typography>
-      {blocks.map((block) => (
-        <Box key={block.id} sx={{ mb: 3 }}>
-          <Typography sx={{ mb: 1.5, fontSize: "0.9rem", color: "var(--text)" }}>
-            {block.question}{block.isRequired && <span style={{ color: "red", marginLeft: 4 }}>*</span>}
-          </Typography>
-          {block.type === "One of the list" && (
-            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
-              {block.answers.map((a) => (
-                <FormControlLabel key={a.id} value={a.label} control={<Radio size="small" sx={{ color: "var(--muted)" }} />} label={<Typography sx={{ fontSize: "0.85rem", color: "var(--text)" }}>{a.label}</Typography>} />
-              ))}
-            </Box>
-          )}
-          {block.type === "Short answer" && <TextField size="small" fullWidth variant="outlined" disabled />}
-          {block.type === "Long answer" && <TextField size="small" fullWidth multiline rows={3} variant="outlined" disabled />}
-        </Box>
-      ))}
-      <Button variant="contained" sx={{ mt: 1, backgroundColor: TEAL, borderRadius: "50px", px: 3, textTransform: "none", boxShadow: "none", "&:hover": { backgroundColor: TEAL_DARK, boxShadow: "none" } }}>Submit</Button>
-    </Paper>
-  );
-
-  return (
-    <Box sx={{ display: "flex", gap: 3, alignItems: "flex-start" }}>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
-        <TextField fullWidth placeholder="Enter form name" value={formName} onChange={(e) => setFormName(e.target.value)} variant="outlined" size="small" sx={{ mb: 1.5, backgroundColor: "var(--surface)", borderRadius: 1.5 }} />
-        <FormControl fullWidth size="small" sx={{ mb: 2 }}>
-          <Select value={branch} onChange={(e) => setBranch(e.target.value)} displayEmpty renderValue={(v) => v || <span style={{ color: "var(--muted)" }}>Select branch:</span>} sx={{ backgroundColor: "var(--surface)", borderRadius: 1.5 }}>
-            <MenuItem value="branch1">Branch 1</MenuItem>
-            <MenuItem value="branch2">Branch 2</MenuItem>
-          </Select>
-        </FormControl>
-
-        {blocks.map((block, idx) => (
-          <Paper key={block.id} variant="outlined" sx={{ borderRadius: 2, mb: 1.5, overflow: "hidden", border: "1px solid var(--border)" }}>
-            <Box sx={{ display: "flex", alignItems: "center", px: 2, py: 1, gap: 2, borderBottom: "1px solid var(--border)" }}>
-              <Typography sx={{ fontWeight: 600, color: "var(--text)", minWidth: 20, fontSize: "0.85rem" }}>{idx + 1}</Typography>
-              <FormControl size="small" sx={{ minWidth: 140 }}>
-                <Select value={block.type} onChange={(e) => updateBlock(block.id, { type: e.target.value as BlockType })} sx={{ fontSize: "0.85rem" }}>
-                  {BLOCK_TYPES.map((t) => <MenuItem key={t} value={t} sx={{ fontSize: "0.85rem" }}>{t}</MenuItem>)}
-                </Select>
-              </FormControl>
-              <Box sx={{ flex: 1 }} />
-              {blocks.length > 1 && <IconButton size="small" onClick={() => removeBlock(block.id)} sx={{ color: "var(--muted)" }}><MdClose size={15} /></IconButton>}
-            </Box>
-            <Box sx={{ p: 2.5 }}>
-              <TextField fullWidth size="small" value={block.question} onChange={(e) => updateBlock(block.id, { question: e.target.value })} variant="standard" InputProps={{ disableUnderline: true, startAdornment: <span style={{ color: "red", marginRight: 6, fontWeight: 700 }}>*</span>, style: { fontWeight: 600, fontSize: "0.95rem" } }} sx={{ mb: block.type === "One of the list" ? 1.5 : 0 }} />
-              {block.type === "One of the list" && (
-                <Box>
-                  {block.answers.map((answer) => (
-                    <Box key={answer.id} sx={{ display: "flex", alignItems: "center", mb: 0.8 }}>
-                      <Radio size="small" disabled sx={{ color: "var(--muted)", p: 0.5 }} />
-                      <TextField size="small" value={answer.label} onChange={(e) => updateAnswer(block.id, answer.id, e.target.value)} variant="standard" InputProps={{ disableUnderline: true }} sx={{ ml: 0.5, flex: 1 }} />
-                      {block.answers.length > 1 && <IconButton size="small" onClick={() => removeAnswer(block.id, answer.id)} sx={{ color: "var(--muted)" }}><MdClose size={13} /></IconButton>}
-                    </Box>
-                  ))}
-                  <Button size="small" variant="contained" startIcon={<FiPlus size={13} />} onClick={() => addAnswer(block.id)} sx={{ mt: 1, backgroundColor: TEAL_DARK, borderRadius: "50px", textTransform: "none", boxShadow: "none", fontSize: "0.8rem", px: 2, "&:hover": { backgroundColor: TEAL, boxShadow: "none" } }}>Add answer</Button>
-                </Box>
-              )}
-            </Box>
-          </Paper>
-        ))}
-
-        <Button variant="contained" startIcon={<FiPlus size={15} />} onClick={addBlock} sx={{ backgroundColor: TEAL_DARK, borderRadius: "50px", textTransform: "none", boxShadow: "none", px: 3, py: 1, fontSize: "0.85rem", mt: 0.5, "&:hover": { backgroundColor: TEAL, boxShadow: "none" } }}>Add block</Button>
-      </Box>
-      <Box sx={{ width: 560, flexShrink: 0 }}><Preview /></Box>
-    </Box>
-  );
-}
-
-// ─── Main Page ────────────────────────────────────────────────────────────────
 export const CreateForm = () => {
   const { id } = useParams<{ id?: string }>();
-  const isEdit = Boolean(id);
+  const isEdit = id !== undefined;
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const { branches } = useData();
+  const { update, nextId } = useLocalList<FormRecord>(FORMS_KEY);
 
-  // ✅ Edit rejimida Lead form tab (1) avtomatik tanlanadi
-  const [tab, setTab] = useState<number>(isEdit ? 1 : 0);
+  const existing = useMemo(() => (isEdit ? readLocalItem<FormRecord>(FORMS_KEY, Number(id)) : undefined), [isEdit, id]);
+  const [kind, setKind] = useState<FormKind>(existing?.kind ?? "simple");
+  const [draft, setDraft] = useState<Draft>(() =>
+    existing
+      ? { name: existing.name, branch: existing.branch, section: existing.section, source: existing.source, blocks: existing.blocks }
+      : emptyDraft("simple"),
+  );
+  const [errors, setErrors] = useState<{ name?: string; blocks?: string }>({});
 
-  const tabSx = {
-    cursor: "pointer",
-    flex: 1,
-    textAlign: "center" as const,
-    py: 1.2,
-    fontSize: "0.9rem",
-    fontWeight: 500,
-    fontFamily: "'DM Sans', sans-serif",
-    border: "1px solid var(--border)",
-    userSelect: "none" as const,
-    transition: "all 0.15s",
+  if (isEdit && !existing) {
+    return (
+      <div className="p-4 sm:p-6">
+        <p className="text-sm text-muted mb-3">Form not found</p>
+        <Link to="/settings/forms/list" className={BTN_GHOST}>Back to forms</Link>
+      </div>
+    );
+  }
+
+  const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
+  const patchBlock = (blockId: number, p: Partial<Block>) =>
+    patch({ blocks: draft.blocks.map((b) => (b.id === blockId ? { ...b, ...p } : b)) });
+  const patchAnswer = (blockId: number, answerId: number, label: string) =>
+    patch({
+      blocks: draft.blocks.map((b) =>
+        b.id === blockId ? { ...b, answers: b.answers.map((a) => (a.id === answerId ? { ...a, label } : a)) } : b,
+      ),
+    });
+  const addAnswer = (blockId: number) =>
+    patch({
+      blocks: draft.blocks.map((b) =>
+        b.id === blockId
+          ? { ...b, answers: [...b.answers, { id: Date.now() + b.answers.length, label: `Answer ${b.answers.length + 1}` }] }
+          : b,
+      ),
+    });
+  const removeAnswer = (blockId: number, answerId: number) =>
+    patch({ blocks: draft.blocks.map((b) => (b.id === blockId ? { ...b, answers: b.answers.filter((a) => a.id !== answerId) } : b)) });
+
+  const switchKind = (k: FormKind) => {
+    if (k === kind) return;
+    setKind(k);
+    // oddiy formada kamida bitta savol bo'lishi kerak
+    if (k === "simple" && draft.blocks.length === 0) patch({ blocks: [newBlock()] });
   };
 
+  const save = () => {
+    const next: typeof errors = {};
+    if (!draft.name.trim()) next.name = "Required";
+    if (draft.blocks.length === 0 && kind === "simple") next.blocks = "Add at least one question";
+    else if (draft.blocks.some((b) => !b.question.trim() || (b.type === "One of the list" && b.answers.filter((a) => a.label.trim()).length < 1))) {
+      next.blocks = "Every question needs a text and at least one answer";
+    }
+    setErrors(next);
+    if (Object.keys(next).length) return;
+
+    const record: FormRecord = { id: existing?.id ?? nextId(), kind, ...draft, name: draft.name.trim() };
+    if (existing) update((prev) => prev.map((f) => (f.id === record.id ? record : f)));
+    else update((prev) => [record, ...prev]);
+    toast(existing ? "Forma yangilandi" : "Forma saqlandi", "success");
+    navigate("/settings/forms/list");
+  };
+
+  const tabCls = (active: boolean) =>
+    `flex-1 text-center py-2.5 text-sm cursor-pointer select-none transition-colors border-2 ${
+      active ? "bg-surface text-[color:var(--primary)] font-bold border-[color:var(--primary)]" : "bg-surface2 text-muted font-medium border-transparent"
+    } ${isEdit ? "cursor-default" : ""}`;
+
   return (
-    <Box sx={{ minHeight: "100%", backgroundColor: "transparent", p: 3, fontFamily: "'DM Sans', sans-serif" }}>
+    <div className="p-4 sm:p-6">
+      <PreviewNotice>Forms are saved only in this browser for now (no server yet).</PreviewNotice>
+
       {/* Header row */}
-      <Box sx={{ display: "flex", alignItems: "center", gap: 3, mb: 3 }}>
-        {/* Custom tab switcher — rasmdagi ko'rinishga mos */}
-        <Box sx={{ display: "flex", flex: 1, border: "1px solid var(--border)", borderRadius: "6px", overflow: "hidden" }}>
-          <Box
-            onClick={() => setTab(0)}
-            sx={{
-              ...tabSx,
-              borderRight: "1px solid var(--border)",
-              borderRadius: "5px 0 0 5px",
-              backgroundColor: tab === 0 ? "var(--surface)" : "var(--surface-2)",
-              color: tab === 0 ? TEAL_DARK : "#666",
-              fontWeight: tab === 0 ? 700 : 500,
-              borderColor: tab === 0 ? TEAL_DARK : "transparent",
-              borderWidth: tab === 0 ? 2 : 1,
-            }}
-          >
+      <div className="flex flex-wrap items-center gap-3 mb-5">
+        <div className="flex flex-1 min-w-[240px] rounded-md overflow-hidden border border-line" role="tablist" aria-label="Form type">
+          <button type="button" role="tab" aria-selected={kind === "simple"} disabled={isEdit && kind !== "simple"} onClick={() => switchKind("simple")} className={tabCls(kind === "simple")}>
             Simple form
-          </Box>
-          <Box
-            onClick={() => setTab(1)}
-            sx={{
-              ...tabSx,
-              borderRadius: "0 5px 5px 0",
-              backgroundColor: tab === 1 ? "var(--surface)" : "var(--surface-2)",
-              color: tab === 1 ? TEAL_DARK : "#666",
-              fontWeight: tab === 1 ? 700 : 500,
-              borderColor: tab === 1 ? TEAL_DARK : "transparent",
-              borderWidth: tab === 1 ? 2 : 1,
-            }}
-          >
+          </button>
+          <button type="button" role="tab" aria-selected={kind === "lead"} disabled={isEdit && kind !== "lead"} onClick={() => switchKind("lead")} className={tabCls(kind === "lead")}>
             Lead form
-          </Box>
-        </Box>
-
-        {/* Save / Update */}
-        <Button
-          variant="contained"
-          sx={{ backgroundColor: TEAL_DARK, borderRadius: "50px", textTransform: "none", fontWeight: 600, px: 4, py: 1.2, boxShadow: "none", whiteSpace: "nowrap", fontSize: "0.9rem", "&:hover": { backgroundColor: TEAL, boxShadow: "none" } }}
-        >
+          </button>
+        </div>
+        <button type="button" onClick={save} className={BTN_PRIMARY + " !rounded-full !px-8 !py-2.5 !text-sm"}>
           {isEdit ? "Update" : "Save"}
-        </Button>
-      </Box>
+        </button>
+      </div>
 
-      {/* Content */}
-      {tab === 0 ? <SimpleFormEditor /> : <LeadFormEditor />}
-    </Box>
+      <div className="flex flex-col xl:flex-row gap-5 items-start">
+        {/* ── Left editor ── */}
+        <div className="w-full xl:flex-1 min-w-0 flex flex-col gap-3">
+          <Field label="Form name" required error={errors.name}>
+            <TextInput value={draft.name} onChange={(v) => { patch({ name: v }); setErrors((e) => ({ ...e, name: undefined })); }} placeholder="Enter form name" invalid={!!errors.name} />
+          </Field>
+          <Field label="Select branch:">
+            <SelectInput value={draft.branch} onChange={(v) => patch({ branch: v })} options={branches.map((b) => b.name)} />
+          </Field>
+          {kind === "lead" && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="Section"><SelectInput value={draft.section} onChange={(v) => patch({ section: v })} options={SECTIONS} /></Field>
+              <Field label="Leads Sources"><SelectInput value={draft.source} onChange={(v) => patch({ source: v })} options={SOURCES} /></Field>
+            </div>
+          )}
+
+          {kind === "lead" &&
+            FIXED_FIELDS.map((label, i) => (
+              <div key={label} className={`${CARD_CLS} overflow-hidden`}>
+                <div className="px-4 py-2 border-b border-line text-sm font-semibold text-body">{i + 1}</div>
+                <div className="px-5 py-3 text-sm font-semibold text-ink"><span className="text-red-500 mr-1.5">*</span>{label}</div>
+              </div>
+            ))}
+
+          {draft.blocks.map((block, idx) => (
+            <div key={block.id} className={`${CARD_CLS} overflow-hidden`}>
+              <div className="flex items-center gap-3 px-4 py-2 border-b border-line">
+                <span className="text-sm font-semibold text-body min-w-5">{(kind === "lead" ? FIXED_FIELDS.length : 0) + idx + 1}</span>
+                <div className="w-44 max-w-full">
+                  <SelectInput value={block.type} onChange={(v) => patchBlock(block.id, { type: v as BlockType })} options={BLOCK_TYPES} noEmpty ariaLabel="Question type" />
+                </div>
+                <div className="flex-1" />
+                {(kind === "lead" || draft.blocks.length > 1) && (
+                  <button
+                    type="button"
+                    aria-label="Remove question"
+                    title="Delete"
+                    onClick={() => patch({ blocks: draft.blocks.filter((b) => b.id !== block.id) })}
+                    className="p-1 rounded text-muted hover:text-ink hover:bg-surface2"
+                  >
+                    <MdClose size={16} />
+                  </button>
+                )}
+              </div>
+
+              <div className="p-4 sm:p-5">
+                <div className="flex items-center gap-2">
+                  <span className="text-red-500 font-bold">*</span>
+                  <input
+                    aria-label="Question"
+                    value={block.question}
+                    onChange={(e) => patchBlock(block.id, { question: e.target.value })}
+                    className="flex-1 min-w-0 bg-transparent text-ink font-semibold text-[15px] focus:outline-none border-b border-transparent focus:border-[color:var(--primary)]"
+                  />
+                </div>
+
+                {block.type === "One of the list" && (
+                  <div className="mt-3">
+                    {block.answers.map((answer) => (
+                      <div key={answer.id} className="flex items-center gap-2 mb-1.5">
+                        <input type="radio" disabled aria-hidden />
+                        <input
+                          aria-label="Answer"
+                          value={answer.label}
+                          onChange={(e) => patchAnswer(block.id, answer.id, e.target.value)}
+                          className="flex-1 min-w-0 bg-transparent text-sm text-body focus:outline-none border-b border-transparent focus:border-[color:var(--primary)]"
+                        />
+                        {block.answers.length > 1 && (
+                          <button type="button" aria-label="Remove answer" onClick={() => removeAnswer(block.id, answer.id)} className="p-1 rounded text-muted hover:text-ink">
+                            <MdClose size={14} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    <button type="button" onClick={() => addAnswer(block.id)} className={BTN_PRIMARY + " !rounded-full !px-4 !py-1.5 mt-2"}>
+                      <FiPlus size={13} /> <span>Add answer</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+
+          {errors.blocks && <p className="text-xs text-red-500">{errors.blocks}</p>}
+
+          <div>
+            <button
+              type="button"
+              onClick={() => { patch({ blocks: [...draft.blocks, newBlock()] }); setErrors((e) => ({ ...e, blocks: undefined })); }}
+              className={BTN_PRIMARY + " !rounded-full !px-6 !py-2 !text-sm"}
+            >
+              <FiPlus size={15} /> <span>Add block</span>
+            </button>
+          </div>
+        </div>
+
+        {/* ── Right preview ── */}
+        <div className="w-full xl:w-[520px] xl:shrink-0 min-w-0">
+          <Preview draft={draft} kind={kind} />
+        </div>
+      </div>
+    </div>
   );
 };

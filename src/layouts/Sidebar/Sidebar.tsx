@@ -1,210 +1,79 @@
-import { useRef, useEffect, useState } from "react";
-import { Box, Tooltip, Collapse } from "@mui/material";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Box, Collapse, Drawer, Tooltip, type SxProps, type Theme } from "@mui/material";
 import { Link, useLocation } from "react-router-dom";
-
-import {
-  FiDownload, FiUsers, FiLayers, FiClock, FiHome,
-  FiChevronDown, FiChevronRight, FiMail, FiPhone,
-  FiStar, FiSettings, FiUser, FiFileText, FiTag,
-  FiBriefcase, FiBook, FiMap, FiArchive, FiCalendar,
-  FiGrid, FiUserMinus, FiSmartphone, FiTrendingUp, FiList
-} from "react-icons/fi";
-import { MdOutlineDiamond } from "react-icons/md";
-import { PiStudentDuotone } from "react-icons/pi";
-import { IoMdSettings } from "react-icons/io";
-import { IoTrophyOutline } from "react-icons/io5";
-import { FaRegCalendarAlt } from "react-icons/fa";
-import { AiOutlineDollar, AiOutlinePieChart } from "react-icons/ai";
+import { FiChevronDown, FiChevronRight } from "react-icons/fi";
+import { MdClose } from "react-icons/md";
 
 import { useSidebar } from "../../Context/SidebarContext";
-import { useAuth } from "../../Context/AuthContext";
-import type { Role } from "../../api";
+import { useThemeMode } from "../../Context/ThemeModeContext";
+import logo from "../../assets/logo.svg";
+import logoWhite from "../../assets/logo_ya.png";
+import {
+  HEADER_HEIGHT, SIDEBAR_WIDTH, SUBMENU_WIDTH,
+  useActiveSubmenu, useShellViewport, useVisibleNav,
+} from "../shell";
+import { ICON_MAP, SUBMENUS, type SubMenuItem } from "./navConfig";
 
-export const SIDEBAR_WIDTH = 104;
-export const SUBMENU_WIDTH = 232;
-export const HEADER_HEIGHT = 68;
+const isPathActive = (pathname: string, path: string) => pathname === path || pathname.startsWith(path + "/");
 
-// ─── Icon map ─────────────────────────────────────────────────────────────────
-
-const ICON_MAP: Record<string, React.ReactNode> = {
-  mail:      <FiMail size={17} />,
-  phone:     <FiPhone size={17} />,
-  star:      <FiStar size={17} />,
-  settings:  <FiSettings size={17} />,
-  users:     <FiUsers size={17} />,
-  file:      <FiFileText size={17} />,
-  tag:       <FiTag size={17} />,
-  brief:     <FiBriefcase size={17} />,
-  book:      <FiBook size={17} />,
-  map:       <FiMap size={17} />,
-  user:      <FiUser size={17} />,
-  archive:   <FiArchive size={17} />,
-  calendar:  <FiCalendar size={17} />,
-  diamond:   <MdOutlineDiamond size={17} />,
-  grid:      <FiGrid size={17} />,
-  userMinus: <FiUserMinus size={17} />,
-  layers:    <FiLayers size={17} />,
-  rss:       <FiBook size={17} />,
-  // Reports uchun yangi iconlar
-  userCheck: <FiUsers size={17} />,
-  trending:  <FiTrendingUp size={17} />,
-  smartphone:<FiSmartphone size={17} />,
-  list:      <FiList size={17} />,
-};
-
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-export interface SubMenuItem {
-  label: string;
-  path: string;
-  icon?: string;
-  dividerBefore?: boolean;
-  children?: SubMenuItem[];
-}
-
-// ─── SUBMENUS config ──────────────────────────────────────────────────────────
-
-const SUBMENUS: Record<string, SubMenuItem[]> = {
-  "/finance": [
-    { label: "All payments",   path: "/finance/all-payments",   icon: "file" },
-    { label: "Withdraw",       path: "/finance/withdraw",        icon: "file" },
-    { label: "Total Expenses", path: "/finance/total-expenses",  icon: "file" },
-    { label: "Salaries new",   path: "/finance/salaries",        icon: "brief" },
-    { label: "Debtors",        path: "/finance/debtors",         icon: "user", dividerBefore: true },
-  ],
-  "/reports": [
-    { label: "Conversion reports",    path: "/reports/conversation",       icon: "userCheck" },
-    { label: "Attendance reports",    path: "/reports/attendance",       icon: "userCheck" },
-    { label: "Leads reports",         path: "/reports/leads",            icon: "userCheck" },
-    { label: "Students left the group", path: "/reports/students-left", icon: "trending" },
-    {
-      label: "Logs",
-      path: "/reports/logs",
-      children: [
-        { label: "Workly Report", path: "/reports/logs/workly",   icon: "user" },
-        { label: "Sent SMS log",  path: "/reports/logs/sms",      icon: "smartphone" },
-        { label: "Call log",      path: "/reports/logs/call",     icon: "phone" },
-        { label: "Logs",          path: "/reports/logs/log",      icon: "list" },
-      ],
-    },
-  ],
-  "/settings": [
-    { label: "SMS settings",  path: "/settings/sms",  icon: "mail" },
-    { label: "VoIP settings", path: "/settings/voip", icon: "phone" },
-    { label: "Grade",         path: "/settings/grade", icon: "star" },
-    {
-      label: "CEO",
-      path: "/settings/ceo",
-      children: [
-        { label: "General settings", path: "/settings/ceo/general", icon: "settings" },
-        { label: "Staff",            path: "/settings/ceo/staff",   icon: "users" },
-        { label: "Billing",          path: "/settings/ceo/billing", icon: "brief" },
-        { label: "Roadmap",          path: "/settings/ceo/roadmap", icon: "map" },
-      ],
-    },
-    {
-      label: "Office",
-      path: "/settings/office",
-      children: [
-        { label: "Courses",             path: "/settings/office/courses",             icon: "diamond" },
-        { label: "Rooms",               path: "/settings/office/rooms",               icon: "grid" },
-        { label: "Holidays",            path: "/settings/office/holidays",            icon: "calendar" },
-        { label: "Archive",             path: "/settings/office/archive",             icon: "archive" },
-        { label: "Students left group", path: "/settings/office/students-left-group", icon: "userMinus" },
-      ],
-    },
-    {
-      label: "Forms",
-      path: "/settings/forms",
-      children: [
-        { label: "Forms", path: "/settings/forms/list", icon: "layers" },
-      ],
-    },
-    {
-      label: "Blog",
-      path: "/settings/blog",
-      children: [
-        { label: "What's new", path: "/settings/blog/whats-new", icon: "rss" },
-      ],
-    },
-    {
-      label: "Tags",
-      path: "/settings/tags",
-      children: [
-        { label: "Tags", path: "/settings/tags/list", icon: "tag" },
-      ],
-    },
-  ],
-};
-
-// ─── NAV ITEMS ────────────────────────────────────────────────────────────────
-
-const NAV_ITEMS = [
-  { label: "Dashboard",                  path: "/dashboard",                  icon: <FiHome size={24} strokeWidth={1.5} /> },
-  { label: "Leads",                      path: "/leads",                      icon: <FiDownload size={24} strokeWidth={1.5} /> },
-  { label: "Teachers",                   path: "/teachers",                   icon: <FiUsers size={24} strokeWidth={1.5} /> },
-  { label: "Groups",                     path: "/groups",                     icon: <FiLayers size={24} strokeWidth={1.5} /> },
-  { label: "Students",                   path: "/students",                   icon: <PiStudentDuotone size={24} /> },
-  { label: "Reminders",                  path: "/reminders",                  icon: <FiClock size={24} strokeWidth={1.5} /> },
-  { label: "Rating",                     path: "/rating",                     icon: <IoTrophyOutline size={24} /> },
-  { label: "Attendance reports",         path: "/attendance-reports",         icon: <FaRegCalendarAlt size={24} /> },
-  { label: "Teacher attendance reports", path: "/teacher-attendance-reports", icon: <FaRegCalendarAlt size={24} /> },
-  { label: "Finance",                    path: "/finance",                    icon: <AiOutlineDollar size={24} /> },
-  { label: "Reports",                    path: "/reports",                    icon: <AiOutlinePieChart size={24} /> },
-  { label: "Settings",                   path: "/settings",                   icon: <IoMdSettings size={24} /> },
-];
-
-// Qaysi bo'limni qaysi rollar ko'radi (ko'rsatilmagan bo'limlar hammaga ochiq)
-const NAV_ROLES: Record<string, Role[]> = {
-  "/leads": ["ceo", "admin", "manager"],
-  "/finance": ["ceo", "admin", "manager", "accountant"],
-  "/reports": ["ceo", "admin", "manager"],
-  "/settings": ["ceo", "admin", "manager"],
-};
+const hiddenScrollbar = { scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } } as const;
 
 // ─── SubMenuLeaf ──────────────────────────────────────────────────────────────
 
-const SubMenuLeaf = ({ item, depth = 0 }: { item: SubMenuItem; depth?: number }) => {
+interface SubMenuLeafProps {
+  item: SubMenuItem;
+  depth?: number;
+  onNavigate?: () => void;
+}
+
+const SubMenuLeaf = ({ item, depth = 0, onNavigate }: SubMenuLeafProps) => {
   const { pathname } = useLocation();
-  const isActive = pathname === item.path;
+  const isActive = isPathActive(pathname, item.path);
   const iconNode = item.icon ? ICON_MAP[item.icon] : null;
 
   return (
-    <Link to={item.path} style={{ textDecoration: "none" }}>
-      <Box
-        sx={{
-          mx: 1.25,
-          my: 0.25,
-          pl: depth === 0 ? 1.5 : 2.5,
-          pr: 1.5,
-          py: 1,
-          fontSize: 13.5,
-          cursor: "pointer",
-          display: "flex",
-          alignItems: "center",
-          gap: 1.2,
-          borderRadius: "10px",
-          color: isActive ? "var(--primary)" : "var(--text)",
-          fontWeight: isActive ? 600 : 500,
-          backgroundColor: isActive ? "var(--primary-tint)" : "transparent",
-          transition: "background 0.12s, color 0.12s",
+    <Box
+      component={Link}
+      to={item.path}
+      onClick={onNavigate}
+      aria-current={isActive ? "page" : undefined}
+      sx={{
+        mx: 1.25,
+        my: 0.25,
+        pl: depth === 0 ? 1.5 : 2.5,
+        pr: 1.5,
+        py: 1,
+        minHeight: 38,
+        "@media (pointer: coarse)": { minHeight: 44 },
+        fontSize: 13.5,
+        cursor: "pointer",
+        display: "flex",
+        alignItems: "center",
+        gap: 1.2,
+        borderRadius: "10px",
+        textDecoration: "none",
+        color: isActive ? "var(--primary)" : "var(--text)",
+        fontWeight: isActive ? 600 : 500,
+        backgroundColor: isActive ? "var(--primary-tint)" : "transparent",
+        transition: "background 0.12s, color 0.12s",
+        "@media (hover: hover)": {
           "&:hover": { backgroundColor: isActive ? "var(--primary-tint)" : "var(--bg)", color: "var(--primary)" },
-        }}
-      >
-        {iconNode && (
-          <Box sx={{ display: "flex", alignItems: "center", color: "inherit", flexShrink: 0 }}>
-            {iconNode}
-          </Box>
-        )}
-        {item.label}
-      </Box>
-    </Link>
+        },
+      }}
+    >
+      {iconNode && (
+        <Box sx={{ display: "flex", alignItems: "center", color: "inherit", flexShrink: 0 }}>
+          {iconNode}
+        </Box>
+      )}
+      {item.label}
+    </Box>
   );
 };
 
 // ─── SubMenuGroup ─────────────────────────────────────────────────────────────
 
-const SubMenuGroup = ({ item }: { item: SubMenuItem }) => {
+const SubMenuGroup = ({ item, onNavigate }: { item: SubMenuItem; onNavigate?: () => void }) => {
   const { pathname } = useLocation();
   const isChildActive = item.children?.some((c) => pathname.startsWith(c.path));
   const [open, setOpen] = useState(!!isChildActive);
@@ -212,14 +81,24 @@ const SubMenuGroup = ({ item }: { item: SubMenuItem }) => {
   return (
     <Box>
       <Box
+        component="button"
+        type="button"
+        aria-expanded={open}
         onClick={() => setOpen((p) => !p)}
         sx={{
+          boxSizing: "border-box",
+          width: "100%",
+          minHeight: 40,
           px: 2.5,
           pt: 1.6,
           pb: 0.8,
+          border: 0,
+          background: "none",
+          font: "inherit",
           fontSize: 11.5,
           fontWeight: 700,
           letterSpacing: ".06em",
+          textAlign: "left",
           textTransform: "uppercase",
           cursor: "pointer",
           display: "flex",
@@ -236,7 +115,7 @@ const SubMenuGroup = ({ item }: { item: SubMenuItem }) => {
       <Collapse in={open}>
         <Box>
           {item.children?.map((child) => (
-            <SubMenuLeaf key={child.path} item={child} depth={1} />
+            <SubMenuLeaf key={child.path} item={child} depth={1} onNavigate={onNavigate} />
           ))}
         </Box>
       </Collapse>
@@ -244,63 +123,80 @@ const SubMenuGroup = ({ item }: { item: SubMenuItem }) => {
   );
 };
 
-// ─── SubMenuPanel ─────────────────────────────────────────────────────────────
+// ─── SubMenuItems (desktop paneli ham, mobil accordion ham shuni ishlatadi) ───
+
+const SubMenuItems = ({ items, onNavigate }: { items: SubMenuItem[]; onNavigate?: () => void }) => (
+  <>
+    {items.map((item) => {
+      if (item.dividerBefore) {
+        return (
+          <Box key={item.path}>
+            <Box sx={{ height: "1px", bgcolor: "var(--border)", mx: 2.5, my: 1 }} />
+            <SubMenuLeaf item={item} onNavigate={onNavigate} />
+          </Box>
+        );
+      }
+      if (item.children?.length) {
+        return <SubMenuGroup key={item.path} item={item} onNavigate={onNavigate} />;
+      }
+      return <SubMenuLeaf key={item.path} item={item} onNavigate={onNavigate} />;
+    })}
+  </>
+);
+
+// ─── SubMenuPanel (faqat desktop) ─────────────────────────────────────────────
 
 interface SubMenuPanelProps {
-  parentPath: string;
   items: SubMenuItem[];
+  /** true: panel kontentni surmaydi, uning ustidan chiqadi (tashqariga bosilsa / Esc bosilsa yopiladi) */
+  overlay: boolean;
+  onClose: () => void;
 }
 
-const SubMenuPanel = ({ items }: SubMenuPanelProps) => {
-  const { setOpenSubmenu } = useSidebar();
-  const panelRef = useRef<HTMLDivElement>(null);
+const SubMenuPanel = ({ items, overlay, onClose }: SubMenuPanelProps) => {
+  const panelRef = useRef<HTMLElement>(null);
 
+  // Kontentni suradigan (docked) rejimda tashqariga bosib yopmaymiz: yopilganda kontent 0.25s siljiydi va
+  // bosilgan tugma qo'ldan chiqib ketib, "klik" yo'qolar edi. Yopish — ikonka qatoridagi bandni qayta bosish bilan.
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      const sidebar = document.getElementById("main-sidebar");
-      if (
-        panelRef.current?.contains(e.target as Node) ||
-        sidebar?.contains(e.target as Node)
-      ) return;
-      setOpenSubmenu(null);
+    if (!overlay) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (panelRef.current?.contains(target) || document.getElementById("main-sidebar")?.contains(target)) return;
+      onClose();
     };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [setOpenSubmenu]);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [overlay, onClose]);
 
   return (
     <Box
+      component="nav"
+      aria-label="Section menu"
+      className="shell-submenu"
       ref={panelRef}
       sx={{
         position: "fixed",
         top: HEADER_HEIGHT,
+        bottom: 0,
         left: SIDEBAR_WIDTH,
         width: SUBMENU_WIDTH,
-        height: `calc(100vh - ${HEADER_HEIGHT}px)`,
         backgroundColor: "var(--surface)",
         borderRight: "1px solid var(--border)",
-        boxShadow: "8px 0 24px rgba(16,24,40,.04)",
+        boxShadow: overlay ? "var(--shadow-md)" : "var(--shadow-sm)",
         zIndex: 10,
         overflowY: "auto",
-        scrollbarWidth: "none",
-        "&::-webkit-scrollbar": { display: "none" },
+        overscrollBehavior: "contain",
+        ...hiddenScrollbar,
       }}
     >
-      <Box sx={{ pt: 1 }}>
-        {items.map((item) => {
-          if (item.dividerBefore) {
-            return (
-              <Box key={item.path}>
-                <Box sx={{ height: "1px", bgcolor: "var(--border)", mx: 2.5, my: 1 }} />
-                <SubMenuLeaf item={item} />
-              </Box>
-            );
-          }
-          if (item.children?.length) {
-            return <SubMenuGroup key={item.path} item={item} />;
-          }
-          return <SubMenuLeaf key={item.path} item={item} />;
-        })}
+      <Box sx={{ pt: 1, pb: 2 }}>
+        <SubMenuItems items={items} onNavigate={overlay ? onClose : undefined} />
       </Box>
     </Box>
   );
@@ -315,8 +211,10 @@ interface NavItemProps {
   active: boolean;
   hasSubmenu: boolean;
   submenuOpen: boolean;
-  // ✅ YANGI: boshqa biror submenu ochiqmi?
+  /** boshqa biror submenu ochiqmi? */
   anySubmenuOpen: boolean;
+  /** rail: ikonka tepada, yozuv pastda (desktop); row: bir qatorda (mobil drawer) */
+  layout: "rail" | "row";
   onClick: () => void;
 }
 
@@ -328,44 +226,55 @@ const NavItem = ({
   hasSubmenu,
   submenuOpen,
   anySubmenuOpen,
+  layout,
   onClick,
 }: NavItemProps) => {
-  // ✅ TO'G'RILANDI:
   // - Submenu ochiq bo'lsa → shu item highlight
   // - Submenu yopiq bo'lsa → active path highlight
   // - Boshqa biror submenu ochiq bo'lsa → bu item highlight EMAS (active bo'lsa ham)
   const isHighlighted = submenuOpen || (active && !anySubmenuOpen);
+  const row = layout === "row";
 
-  const inner = (
-    <Box
-      onClick={onClick}
-      sx={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        py: 1.1,
-        px: 0.5,
-        mx: 1.25,
-        my: 0.4,
-        cursor: "pointer",
-        borderRadius: "12px",
-        backgroundColor: isHighlighted ? "var(--primary-tint)" : "transparent",
-        transition: "background-color 0.15s",
-        "&:hover": {
-          backgroundColor: isHighlighted ? "var(--primary-tint)" : "var(--bg)",
-          "& .nav-icon": { color: "var(--primary)" },
-          "& .nav-label": { color: "var(--primary)" },
-        },
-      }}
-    >
+  const sx: SxProps<Theme> = {
+    boxSizing: "border-box",
+    width: "calc(100% - 20px)",
+    display: "flex",
+    flexDirection: row ? "row" : "column",
+    alignItems: "center",
+    justifyContent: row ? "flex-start" : "center",
+    gap: row ? 1.75 : 0,
+    minHeight: row ? 48 : undefined,
+    py: 1.1,
+    px: row ? 1.75 : 0.5,
+    mx: 1.25,
+    my: 0.4,
+    border: 0,
+    font: "inherit",
+    textAlign: row ? "left" : "center",
+    textDecoration: "none",
+    cursor: "pointer",
+    borderRadius: "12px",
+    backgroundColor: isHighlighted ? "var(--primary-tint)" : "transparent",
+    transition: "background-color 0.15s",
+    "@media (hover: hover)": {
+      "&:hover": {
+        backgroundColor: isHighlighted ? "var(--primary-tint)" : "var(--bg)",
+        "& .nav-icon": { color: "var(--primary)" },
+        "& .nav-label": { color: "var(--primary)" },
+      },
+    },
+  };
+
+  const content = (
+    <>
       <Box
         className="nav-icon"
         sx={{
           color: isHighlighted ? "var(--primary)" : "var(--muted)",
           display: "flex",
           alignItems: "center",
-          mb: 0.4,
+          mb: row ? 0 : 0.4,
+          flexShrink: 0,
           transition: "color 0.15s",
         }}
       >
@@ -374,112 +283,189 @@ const NavItem = ({
       <span
         className="nav-label"
         style={{
-          fontSize: 10.5,
+          fontSize: row ? 14.5 : 10.5,
           fontWeight: isHighlighted ? 600 : 500,
           color: isHighlighted ? "var(--primary)" : "var(--muted)",
           lineHeight: 1.2,
-          textAlign: "center",
+          textAlign: row ? "left" : "center",
           whiteSpace: "normal",
           hyphens: "auto",
           wordBreak: "normal",
           overflowWrap: "break-word",
-          maxWidth: 92,
+          maxWidth: row ? undefined : 92,
+          flex: row ? 1 : undefined,
+          minWidth: 0,
           transition: "color 0.15s",
         }}
       >
         {label}
       </span>
+      {row && hasSubmenu && (
+        <FiChevronDown
+          size={16}
+          color="var(--muted)"
+          style={{ flexShrink: 0, transform: submenuOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }}
+        />
+      )}
+    </>
+  );
+
+  const node = hasSubmenu ? (
+    <Box component="button" type="button" aria-expanded={submenuOpen} onClick={onClick} sx={sx}>
+      {content}
+    </Box>
+  ) : (
+    <Box component={Link} to={path} aria-current={active ? "page" : undefined} onClick={onClick} sx={sx}>
+      {content}
     </Box>
   );
 
-  if (hasSubmenu) {
-    return (
-      <Tooltip title={label} placement="right" arrow>
-        {inner}
-      </Tooltip>
-    );
-  }
-
+  // Mobil drawerda yozuv to'liq ko'rinadi — tooltip kerak emas
+  if (row) return node;
   return (
     <Tooltip title={label} placement="right" arrow>
-      <Link to={path} style={{ textDecoration: "none" }} onClick={onClick}>
-        {inner}
-      </Link>
+      {node}
     </Tooltip>
   );
 };
 
 // ─── Sidebar ──────────────────────────────────────────────────────────────────
 
-export const Sidebar = () => {
+interface SidebarProps {
+  /** Mobil/planshetda drawer ochiqmi (desktopda e'tiborga olinmaydi) */
+  mobileOpen: boolean;
+  onMobileClose: () => void;
+}
+
+export const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
   const { pathname } = useLocation();
   const { openSubmenu, toggleSubmenu, setOpenSubmenu } = useSidebar();
-  const { user } = useAuth();
-  const navItems = NAV_ITEMS.filter((i) => !NAV_ROLES[i.path] || (user && NAV_ROLES[i.path].includes(user.role)));
+  const { mode } = useThemeMode();
+  const { isDesktop, isWide } = useShellViewport();
+  const navItems = useVisibleNav();
+  const activeSubmenu = useActiveSubmenu();
+
+  const closeSubmenu = useCallback(() => setOpenSubmenu(null), [setOpenSubmenu]);
+  // 1024–1199px: submenyu kontent ustidan chiqadi, shuning uchun sahifa ochilganda/almashganda yopib turamiz
+  const overlay = isDesktop && !isWide;
+  useEffect(() => {
+    if (overlay) closeSubmenu();
+  }, [overlay, pathname, closeSubmenu]);
 
   const handleNavClick = (path: string) => {
     if (SUBMENUS[path]) {
       toggleSubmenu(path);
     } else {
       setOpenSubmenu(null);
+      onMobileClose();
     }
   };
 
+  const renderNav = (layout: "rail" | "row") =>
+    navItems.map((item) => {
+      const hasSubmenu = !!SUBMENUS[item.path];
+      const submenuOpen = openSubmenu === item.path;
+      // "/finance".startsWith("/finance/") → false, "/finance/all-payments".startsWith("/finance/") → true
+      // Ichki sahifalar ham (masalan, /students/12) o'z bo'limini active qiladi
+      const isActive = isPathActive(pathname, item.path);
+
+      return (
+        <Fragment key={item.path}>
+          <NavItem
+            {...item}
+            active={isActive}
+            hasSubmenu={hasSubmenu}
+            submenuOpen={submenuOpen}
+            anySubmenuOpen={!!openSubmenu}
+            layout={layout}
+            onClick={() => handleNavClick(item.path)}
+          />
+          {layout === "row" && hasSubmenu && (
+            <Collapse in={submenuOpen} unmountOnExit>
+              <Box sx={{ pb: 0.5 }}>
+                <SubMenuItems items={SUBMENUS[item.path]} onNavigate={onMobileClose} />
+              </Box>
+            </Collapse>
+          )}
+        </Fragment>
+      );
+    });
+
+  if (isDesktop) {
+    return (
+      <>
+        <Box
+          component="nav"
+          id="main-sidebar"
+          aria-label="Main navigation"
+          sx={{
+            width: SIDEBAR_WIDTH,
+            position: "fixed",
+            top: HEADER_HEIGHT,
+            bottom: 0,
+            left: 0,
+            overflowY: "auto",
+            overflowX: "hidden",
+            overscrollBehavior: "contain",
+            zIndex: 11,
+            borderRight: "1px solid var(--border)",
+            backgroundColor: "var(--surface)",
+            boxSizing: "border-box",
+            ...hiddenScrollbar,
+          }}
+        >
+          <Box sx={{ pt: 1, pb: 4 }}>{renderNav("rail")}</Box>
+        </Box>
+
+        {activeSubmenu && <SubMenuPanel items={activeSubmenu} overlay={overlay} onClose={closeSubmenu} />}
+      </>
+    );
+  }
+
+  // Telefon / planshet: chap tomondan chiqadigan drawer (Esc, fonga bosish, fokus tuzog'i va scroll-lock — MUI Modal'dan)
   return (
-    <>
-      <Box
-        id="main-sidebar"
-        sx={{
-          width: SIDEBAR_WIDTH,
-          height: `calc(100vh - ${HEADER_HEIGHT}px)`,
-          position: "fixed",
-          top: HEADER_HEIGHT,
-          left: 0,
-          overflowY: "auto",
-          overflowX: "hidden",
-          zIndex: 11,
-          borderRight: "1px solid var(--border)",
+    <Drawer
+      open={mobileOpen}
+      onClose={onMobileClose}
+      PaperProps={{
+        sx: {
+          width: "min(320px, calc(100vw - 48px))",
+          maxWidth: "100%",
           backgroundColor: "var(--surface)",
-          display: "flex",
-          flexDirection: "column",
-          boxSizing: "border-box",
-          scrollbarWidth: "none",
-          "&::-webkit-scrollbar": { display: "none" },
-        }}
-      >
-        <Box sx={{ pt: 1, pb: 4 }}>
-          {navItems.map((item) => {
-            const hasSubmenu = !!SUBMENUS[item.path];
-            const submenuOpen = openSubmenu === item.path;
+          backgroundImage: "none",
+          borderRight: "1px solid var(--border)",
+        },
+      }}
+    >
+      <Box component="nav" id="main-sidebar" aria-label="Main navigation" sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
+        <Box
+          sx={{
+            height: HEADER_HEIGHT,
+            flexShrink: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            pl: 2.5,
+            pr: 1.5,
+            borderBottom: "1px solid var(--border)",
+          }}
+        >
+          <Link to="/dashboard" onClick={onMobileClose} style={{ display: "flex", alignItems: "center" }}>
+            <img
+              src={mode === "dark" ? logoWhite : logo}
+              alt="Young Adults CRM"
+              style={{ width: 108, height: "auto", maxHeight: 38, objectFit: "contain", display: "block" }}
+            />
+          </Link>
+          <button type="button" className="shell-iconbtn" style={{ border: 0, background: "none" }} aria-label="Close menu" onClick={onMobileClose}>
+            <MdClose size={22} />
+          </button>
+        </Box>
 
-            // ✅ TO'G'RILANDI: exact match yoki to'g'ridan child path
-            // "/finance".startsWith("/finance/") → false ✓
-            // "/finance/all-payments".startsWith("/finance/") → true ✓
-            const isActive = hasSubmenu
-              ? pathname === item.path || pathname.startsWith(item.path + "/")
-              : pathname === item.path;
-
-            return (
-              <NavItem
-                key={item.path}
-                {...item}
-                active={isActive}
-                hasSubmenu={hasSubmenu}
-                submenuOpen={submenuOpen}
-                anySubmenuOpen={!!openSubmenu} // ✅ YANGI prop
-                onClick={() => handleNavClick(item.path)}
-              />
-            );
-          })}
+        <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", py: 1, pb: 3 }}>
+          {renderNav("row")}
         </Box>
       </Box>
-
-      {openSubmenu && SUBMENUS[openSubmenu] && (
-        <SubMenuPanel
-          parentPath={openSubmenu}
-          items={SUBMENUS[openSubmenu]}
-        />
-      )}
-    </>
+    </Drawer>
   );
 };

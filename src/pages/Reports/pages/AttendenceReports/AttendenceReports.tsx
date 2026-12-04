@@ -1,281 +1,391 @@
-import { useState, useRef, useEffect } from "react";
-import { FiCalendar, FiChevronDown, FiChevronUp } from "react-icons/fi";
+import { useEffect, useState, useMemo } from "react";
+import {
+  Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper,
+  MenuItem, Select, FormControl, TextField, IconButton,
+} from "@mui/material";
+import { FiCalendar, FiX } from "react-icons/fi";
+import { attendanceApi } from "../../../../api";
+import { useData } from "../../../../Context/DataContext";
 
-// ---------- Types ----------
-interface Student {
-  id: number;
+// ─── Types ────────────────────────────────────────────────────────────────────
+type AttendanceStatus = "Attended" | "Not attended" | "Excused" | "Not marked";
+type StudentStatus = "Active" | "Inactive" | "Frozen (paused)";
+
+interface AttendanceRow {
+  uid: string;
   name: string;
-  groupName: string;
-  status: "Active" | "Demo" | "Frozen";
-  attended: boolean | null; // true=green, false=absent, null=not set
+  phone: string;
+  status: StudentStatus;
+  group: string;
+  teacher: string;
+  lessonTime: string;
+  days: string;
+  course: string;
+  attendance: AttendanceStatus;
 }
 
-// ---------- Mock data ----------
-const MOCK_STUDENTS: Student[] = [
-  { id: 1, name: "Baxromov Quvonchbek", groupName: "The Speech Sphere", status: "Active", attended: true },
-  { id: 2, name: "Shaymardonova Marjona", groupName: "English Planet", status: "Active", attended: true },
-  { id: 3, name: "Zoirov Bobur", groupName: "English Planet", status: "Active", attended: true },
-  { id: 4, name: "Eshnazarov Diyorbek", groupName: "English Planet", status: "Active", attended: true },
-  { id: 5, name: "O'rolova Diyora", groupName: "English Planet", status: "Active", attended: true },
-  { id: 6, name: "Ramazonov Qahramon", groupName: "Cobandence", status: "Active", attended: null },
-  { id: 7, name: "Ramazonov Farrux", groupName: "Cobandence", status: "Active", attended: null },
-  { id: 8, name: "Toshmatov Jasur", groupName: "Math Masters", status: "Active", attended: false },
-  { id: 9, name: "Karimova Nilufar", groupName: "Math Masters", status: "Frozen", attended: null },
-  { id: 10, name: "Yusupov Sardor", groupName: "The Speech Sphere", status: "Active", attended: true },
-  { id: 11, name: "Ergasheva Mohira", groupName: "Cobandence", status: "Demo", attended: null },
-  { id: 12, name: "Nazarov Ulugbek", groupName: "English Planet", status: "Active", attended: true },
-  { id: 13, name: "Rahimova Dilnoza", groupName: "Math Masters", status: "Active", attended: false },
-  { id: 14, name: "Abdullayev Temur", groupName: "The Speech Sphere", status: "Active", attended: null },
-  { id: 15, name: "Xoliqova Zulfiya", groupName: "English Planet", status: "Frozen", attended: null },
-];
+// ─── Constants ────────────────────────────────────────────────────────────────
+const STATUSES: StudentStatus[] = ["Active", "Inactive", "Frozen (paused)"];
+const ATTENDANCES: AttendanceStatus[] = ["Attended", "Not attended", "Excused", "Not marked"];
 
-const BRANCHES = ["YA IELTS Campus", "Main Campus", "North Branch"];
-const GROUPS = ["The Speech Sphere", "English Planet", "Cobandence", "Math Masters"];
+function attendanceColor(a: AttendanceStatus) {
+  if (a === "Attended") return "#22c55e";
+  if (a === "Not attended") return "#f59e0b";
+  if (a === "Not marked") return "#9ca3af";
+  return "var(--primary)";
+}
 
-type SortKey = "name" | "status" | "group" | "attendance";
+function statusColor(s: StudentStatus) {
+  if (s === "Active") return "#22c55e";
+  if (s === "Inactive") return "#ef4444";
+  return "#6b7280";
+}
+
+type SortKey = "name" | "group";
 type SortDir = "asc" | "desc";
 
-// ---------- SelectBox ----------
-const SelectBox = ({
-  value, onChange, options, placeholder, disabled,
-}: { value: string; onChange: (v: string) => void; options: string[]; placeholder?: string; disabled?: boolean }) => {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
-  }, []);
+function SortIcon({ active, dir }: { active: boolean; dir: SortDir }) {
   return (
-    <div className="relative" ref={ref}>
-      <button type="button" disabled={disabled} onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center justify-between border border-line rounded px-3 py-2 text-sm bg-surface text-left hover:border-line transition-colors disabled:bg-surface2 disabled:cursor-not-allowed">
-        <span className={value ? "text-ink" : "text-muted"}>{value || placeholder || "Select"}</span>
-        <FiChevronDown size={14} className="text-muted flex-shrink-0" />
-      </button>
-      {open && !disabled && (
-        <div className="absolute left-0 top-full mt-1 bg-surface border border-line rounded-lg shadow-lg z-50 w-full py-1">
-          <button className="w-full text-left px-3 py-2 text-sm text-muted hover:bg-surface2"
-            onClick={() => { onChange(""); setOpen(false); }}>
-            {placeholder || "Select"}
-          </button>
-          {options.map(opt => (
-            <button key={opt} type="button"
-              className="w-full text-left px-3 py-2 text-sm text-body hover:bg-surface2"
-              onClick={() => { onChange(opt); setOpen(false); }}>
-              {opt}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <span className="inline-flex flex-col ml-1 leading-none text-[9px]">
+      <span style={{ color: active && dir === "asc" ? "var(--primary)" : "var(--muted)" }}>▲</span>
+      <span style={{ color: active && dir === "desc" ? "var(--primary)" : "var(--muted)" }}>▼</span>
+    </span>
   );
-};
+}
 
-// ---------- Sort icon ----------
-const SortIcon = ({ col, sortKey, sortDir }: { col: SortKey; sortKey: SortKey; sortDir: SortDir }) => (
-  <span className="inline-flex flex-col ml-1 opacity-50">
-    <FiChevronUp size={10} className={col === sortKey && sortDir === "asc" ? "opacity-100 text-blue-600" : ""} />
-    <FiChevronDown size={10} className={col === sortKey && sortDir === "desc" ? "opacity-100 text-blue-600" : ""} />
-  </span>
-);
+// ─── Pagination ───────────────────────────────────────────────────────────────
+const PER_PAGE = 10;
 
-// ---------- Attendance dot ----------
-const AttDot = ({ val }: { val: boolean | null }) => {
-  const cls = val === true
-    ? "bg-green-500"
-    : val === false
-    ? "bg-red-400"
-    : "bg-gray-400";
-  return <span className={`inline-block w-7 h-7 rounded-md ${cls}`} />;
-};
+function getPaginationRange(current: number, total: number): (number | "…")[] {
+  const range: (number | "…")[] = [];
+  for (let p = 1; p <= total; p++) {
+    if (p === 1 || p === total || Math.abs(p - current) <= 1) {
+      range.push(p);
+    } else if (range[range.length - 1] !== "…") {
+      range.push("…");
+    }
+  }
+  return range;
+}
 
-// ---------- Summary table ----------
-const SummaryTable = ({ students }: { students: Student[] }) => {
-  const visited = students.filter(s => s.attended === true).length;
-  const absent = students.filter(s => s.attended === false).length;
-  const notSet = students.filter(s => s.attended === null).length;
-  const all = students.length;
-  const active = students.filter(s => s.status === "Active").length;
-  const demo = students.filter(s => s.status === "Demo").length;
-  const frozen = students.filter(s => s.status === "Frozen").length;
-  const allStatus = students.length;
-
-  // const rowCls = "flex items-center border-b border-line last:border-0";
-  // const cellCls = "py-2.5 text-sm text-body";
-
-  return (
-    <div className="grid grid-cols-2 gap-0 border border-line rounded-lg overflow-hidden bg-surface mb-5 shadow-sm">
-      {/* Left */}
-      <div className="border-r border-line divide-y divide-line">
-        {[
-          { label: "Student visits (at least once)", val: visited },
-          { label: "Absent (more than times)", val: absent },
-          { label: "Attendance not set", val: notSet },
-        ].map(r => (
-          <div key={r.label} className="flex items-center justify-between px-4 py-2.5">
-            <span className="text-sm text-body">{r.label}</span>
-            <span className="text-sm text-body font-medium">{r.val}</span>
-          </div>
-        ))}
-        <div className="flex items-center justify-between px-4 py-2.5 bg-blue-50">
-          <span className="text-sm text-body font-medium">All</span>
-          <span className="text-sm text-body font-medium">{all}</span>
-        </div>
-      </div>
-      {/* Right */}
-      <div className="divide-y divide-line">
-        {[
-          { label: "Active", val: active },
-          { label: "Demo", val: demo },
-          { label: "Frozen", val: frozen },
-        ].map(r => (
-          <div key={r.label} className="flex items-center justify-between px-4 py-2.5">
-            <span className="text-sm text-body">{r.label}</span>
-            <span className="text-sm text-body font-medium">{r.val}</span>
-          </div>
-        ))}
-        <div className="flex items-center justify-between px-4 py-2.5">
-          <span className="text-sm text-body">All</span>
-          <span className="text-sm text-body font-medium">{allStatus}</span>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-// ---------- Main Component ----------
+// ─── Main ─────────────────────────────────────────────────────────────────────
 export const AttendanceReports = () => {
-  const [dateFrom, setDateFrom] = useState("13.05.2026");
-  const [dateTo, setDateTo] = useState("13.05.2026");
-  const [branch, setBranch] = useState("YA IELTS Campus");
-  const [group, setGroup] = useState("");
-  const [, setActiveBranch] = useState("YA IELTS Campus");
-  const [activeGroup, setActiveGroup] = useState("");
+  // Mahalliy sana (toISOString() UTC beradi — Toshkentda tongda kechagi sana chiqib qolardi)
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+  const [date, setDate] = useState(today);
+  const [filterName, setFilterName] = useState("");
+  const [filterPhone, setFilterPhone] = useState("");
+  const [filterStatus, setFilterStatus] = useState<StudentStatus | "">("");
+  const [filterGroup, setFilterGroup] = useState("");
+  const [filterTeacher, setFilterTeacher] = useState("");
+  const [filterAttend, setFilterAttend] = useState<AttendanceStatus | "">("");
+  const [applied, setApplied] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
+  const [page, setPage] = useState(1);
 
-  const handleSort = (key: SortKey) => {
-    if (sortKey === key) setSortDir(d => d === "asc" ? "desc" : "asc");
+  const { students, groups: groupList } = useData();
+  const [marks, setMarks] = useState<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    if (!date) return;
+    let cancelled = false;
+    attendanceApi
+      .report(date)
+      .then((rows) => {
+        if (!cancelled) setMarks(new Map(rows.map((r) => [`${r.groupId}:${r.studentId}`, r.status])));
+      })
+      .catch(() => {
+        if (!cancelled) setMarks(new Map());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [date]);
+
+  const ALL_DATA: AttendanceRow[] = useMemo(() => {
+    const groupById = new Map(groupList.map((g) => [g.id, g]));
+    return students
+      .filter((s) => s.groupId)
+      .map((s) => {
+        const g = groupById.get(s.groupId);
+        const mark = marks.get(`${s.groupId}:${s.id}`);
+        const attendance: AttendanceStatus =
+          mark === "present" || mark === "late" ? "Attended" : mark === "absent" ? "Not attended" : mark === "excused" ? "Excused" : "Not marked";
+        return {
+          uid: s.uid,
+          name: s.name,
+          phone: s.phone,
+          status: (s.active ? "Active" : "Inactive") as StudentStatus,
+          group: s.groupName,
+          teacher: s.teacher,
+          lessonTime: g?.lessonStartTime ?? "",
+          days: g?.days ?? "",
+          course: s.course,
+          attendance,
+        };
+      });
+  }, [students, groupList, marks]);
+
+  const groups = [...new Set(ALL_DATA.map((d) => d.group))].sort((a, b) => a.localeCompare(b));
+  const teachers = [...new Set(ALL_DATA.map((d) => d.teacher))].sort((a, b) => a.localeCompare(b));
+
+  const filtered = useMemo(() => {
+    let data = [...ALL_DATA];
+    if (applied) {
+      if (filterName) data = data.filter((d) => d.name.toLowerCase().includes(filterName.toLowerCase()));
+      if (filterPhone) data = data.filter((d) => d.phone.includes(filterPhone));
+      if (filterStatus) data = data.filter((d) => d.status === filterStatus);
+      if (filterGroup) data = data.filter((d) => d.group === filterGroup);
+      if (filterTeacher) data = data.filter((d) => d.teacher === filterTeacher);
+      if (filterAttend) data = data.filter((d) => d.attendance === filterAttend);
+    }
+    data.sort((a, b) => {
+      const av = a[sortKey];
+      const bv = b[sortKey];
+      return sortDir === "asc" ? av.localeCompare(bv) : bv.localeCompare(av);
+    });
+    return data;
+  }, [ALL_DATA, applied, filterName, filterPhone, filterStatus, filterGroup, filterTeacher, filterAttend, sortKey, sortDir]);
+
+  const summary = useMemo(() => {
+    const count = (pred: (r: AttendanceRow) => boolean) => filtered.filter(pred).length;
+    return {
+      attended: count((r) => r.attendance === "Attended"),
+      notAttended: count((r) => r.attendance === "Not attended"),
+      excused: count((r) => r.attendance === "Excused"),
+      notMarked: count((r) => r.attendance === "Not marked"),
+      active: count((r) => r.status === "Active"),
+      inactive: count((r) => r.status === "Inactive"),
+    };
+  }, [filtered]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PER_PAGE));
+  const safePage = Math.min(page, totalPages);
+  const pageSlice = filtered.slice((safePage - 1) * PER_PAGE, safePage * PER_PAGE);
+  const paginationRange = getPaginationRange(safePage, totalPages);
+
+  function toggleSort(key: SortKey) {
+    if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     else { setSortKey(key); setSortDir("asc"); }
+  }
+
+  function applyFilters() {
+    setApplied(true);
+    setPage(1);
+  }
+
+  function clearFilters() {
+    setFilterName(""); setFilterPhone(""); setFilterStatus("");
+    setFilterGroup(""); setFilterTeacher(""); setFilterAttend("");
+    setApplied(false);
+    setPage(1);
+  }
+
+  const inputSx = {
+    "& .MuiInputBase-input": { fontSize: 13, py: "7px" },
+    "& .MuiOutlinedInput-notchedOutline": { borderColor: "var(--border)" },
+    "& .MuiInputBase-root": { backgroundColor: "var(--surface)" },
   };
 
-  const handleFilter = () => { setActiveBranch(branch); setActiveGroup(group); };
-  const handleReset = () => { setBranch("YA IELTS Campus"); setGroup(""); setActiveBranch("YA IELTS Campus"); setActiveGroup(""); };
-
-  const filtered = MOCK_STUDENTS.filter(s => {
-    if (activeGroup && s.groupName !== activeGroup) return false;
-    return true;
-  });
-
-  const sorted = [...filtered].sort((a, b) => {
-    let cmp = 0;
-    if (sortKey === "name") cmp = a.name.localeCompare(b.name);
-    else if (sortKey === "status") cmp = a.status.localeCompare(b.status);
-    else if (sortKey === "group") cmp = a.groupName.localeCompare(b.groupName);
-    else if (sortKey === "attendance") cmp = (a.attended === b.attended ? 0 : a.attended ? -1 : 1);
-    return sortDir === "asc" ? cmp : -cmp;
-  });
-
-  const thCls = "px-5 py-3 text-left text-muted font-medium text-sm cursor-pointer select-none hover:text-body transition-colors";
+  const selectSx = {
+    fontSize: 13,
+    "& .MuiOutlinedInput-notchedOutline": { borderColor: "var(--border)" },
+    backgroundColor: "var(--surface)",
+  };
 
   return (
-    <div className="min-h-screen font-sans">
-      <div className="flex">
-        {/* ===== Main content ===== */}
-        <div className="flex-1 p-6 pr-4">
-          <h1 className="text-2xl font-semibold text-ink mb-5">Attendance reports</h1>
+    <div className="p-4 sm:p-5 max-w-[1400px] mx-auto w-full">
+      {/* Header */}
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-5">
+        <h1 className="text-2xl font-semibold text-ink">Attendance reports</h1>
+        <span className="text-muted text-sm">Quantity — {filtered.length}</span>
+      </div>
 
-          {/* Summary */}
-          <SummaryTable students={filtered} />
-
-          {/* Table */}
-          <div className="bg-surface border border-line rounded-lg shadow-sm overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr className="border-b border-line">
-                  <th className={thCls} onClick={() => handleSort("name")}>
-                    Name <SortIcon col="name" sortKey={sortKey} sortDir={sortDir} />
-                  </th>
-                  <th className={thCls} onClick={() => handleSort("status")}>
-                    Status <SortIcon col="status" sortKey={sortKey} sortDir={sortDir} />
-                  </th>
-                  <th className={thCls} onClick={() => handleSort("group")}>
-                    Group <SortIcon col="group" sortKey={sortKey} sortDir={sortDir} />
-                  </th>
-                  <th className={thCls} onClick={() => handleSort("attendance")}>
-                    Attendance <SortIcon col="attendance" sortKey={sortKey} sortDir={sortDir} />
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {sorted.map(s => (
-                  <tr key={s.id} className="border-b border-line hover:bg-surface2 transition-colors">
-                    <td className="px-5 py-3.5 text-ink">{s.name}</td>
-                    <td className="px-5 py-3.5 text-body">
-                      <span className="font-semibold">{s.groupName}:</span>{" "}
-                      <span className="text-body">{s.status}</span>
-                    </td>
-                    <td className="px-5 py-3.5 text-body">{s.groupName}</td>
-                    <td className="px-5 py-3.5">
-                      <AttDot val={s.attended} />
-                    </td>
-                  </tr>
-                ))}
-                {sorted.length === 0 && (
-                  <tr><td colSpan={4} className="text-center py-10 text-muted">No Data</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+      {/* Filter bar */}
+      <form
+        className="flex flex-wrap gap-2 items-center mb-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          applyFilters();
+        }}
+      >
+        {/* Date */}
+        <div className="relative">
+          <FiCalendar className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted z-10" size={14} />
+          <TextField
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            size="small"
+            sx={{ ...inputSx, "& .MuiInputBase-root": { pl: "2rem", backgroundColor: "var(--surface)", minWidth: 150 } }}
+          />
         </div>
 
-        {/* ===== Right sidebar filter ===== */}
-        <div className="w-72 flex-shrink-0 bg-surface border-l border-line p-5 min-h-screen">
-          <h2 className="text-base font-semibold text-body mb-5">Filter</h2>
+        <TextField placeholder="Name" value={filterName} onChange={(e) => setFilterName(e.target.value)} size="small" sx={{ ...inputSx, minWidth: 130 }} />
+        <TextField placeholder="Phone" value={filterPhone} onChange={(e) => setFilterPhone(e.target.value)} size="small" sx={{ ...inputSx, minWidth: 120 }} />
 
-          <div className="flex flex-col gap-4">
-            <div>
-              <label className="text-sm text-body mb-1.5 block">Date from</label>
-              <div className="relative">
-                <FiCalendar className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={13} />
-                <input type="text" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
-                  className="w-full border border-line rounded px-3 py-2 pl-8 text-sm bg-surface focus:outline-none focus:border-blue-400 text-body" />
-              </div>
-            </div>
+        <FormControl size="small" sx={{ minWidth: 140 }}>
+          <Select displayEmpty value={filterStatus} onChange={(e) => setFilterStatus(e.target.value as StudentStatus | "")} sx={selectSx}>
+            <MenuItem value="" sx={{ fontSize: 13, color: "var(--muted)" }}>Status</MenuItem>
+            {STATUSES.map((s) => <MenuItem key={s} value={s} sx={{ fontSize: 13 }}>{s}</MenuItem>)}
+          </Select>
+        </FormControl>
 
-            <div>
-              <label className="text-sm text-body mb-1.5 block">Date to</label>
-              <div className="relative">
-                <FiCalendar className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={13} />
-                <input type="text" value={dateTo} onChange={e => setDateTo(e.target.value)}
-                  className="w-full border border-line rounded px-3 py-2 pl-8 text-sm bg-surface focus:outline-none focus:border-blue-400 text-body" />
-              </div>
-            </div>
+        <FormControl size="small" sx={{ minWidth: 140 }}>
+          <Select displayEmpty value={filterGroup} onChange={(e) => setFilterGroup(e.target.value)} sx={selectSx}>
+            <MenuItem value="" sx={{ fontSize: 13, color: "var(--muted)" }}>Group</MenuItem>
+            {groups.map((g) => <MenuItem key={g} value={g} sx={{ fontSize: 13 }}>{g}</MenuItem>)}
+          </Select>
+        </FormControl>
 
-            <div>
-              <label className="text-sm text-body mb-1.5 block">Branches</label>
-              <SelectBox value={branch} onChange={setBranch} options={BRANCHES} placeholder="Select branch" />
-            </div>
+        <FormControl size="small" sx={{ minWidth: 160 }}>
+          <Select displayEmpty value={filterTeacher} onChange={(e) => setFilterTeacher(e.target.value)} sx={selectSx}>
+            <MenuItem value="" sx={{ fontSize: 13, color: "var(--muted)" }}>Teacher</MenuItem>
+            {teachers.map((t) => <MenuItem key={t} value={t} sx={{ fontSize: 13 }}>{t}</MenuItem>)}
+          </Select>
+        </FormControl>
 
-            <div>
-              <label className="text-sm text-body mb-1.5 block">Group</label>
-              <SelectBox value={group} onChange={setGroup} options={GROUPS} placeholder="Select" />
-            </div>
+        <FormControl size="small" sx={{ minWidth: 150 }}>
+          <Select displayEmpty value={filterAttend} onChange={(e) => setFilterAttend(e.target.value as AttendanceStatus | "")} sx={selectSx}>
+            <MenuItem value="" sx={{ fontSize: 13, color: "var(--muted)" }}>Attendance</MenuItem>
+            {ATTENDANCES.map((a) => <MenuItem key={a} value={a} sx={{ fontSize: 13 }}>{a}</MenuItem>)}
+          </Select>
+        </FormControl>
 
-            <div className="flex gap-2 mt-1">
-              <button onClick={handleFilter}
-                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white rounded px-4 py-2 text-sm font-medium transition-colors">
-                Filter
-              </button>
-              <button onClick={handleReset}
-                className="flex-1 border border-line text-body hover:bg-surface2 rounded px-4 py-2 text-sm font-medium transition-colors">
-                Reset
-              </button>
-            </div>
+        <button
+          type="submit"
+          className="px-5 py-[7px] text-white text-sm font-medium rounded transition-opacity hover:opacity-90"
+          style={{ background: "var(--primary)" }}
+        >
+          Filter
+        </button>
+        <IconButton size="small" onClick={clearFilters} aria-label="Clear" sx={{ color: "var(--muted)" }}>
+          <FiX size={18} />
+        </IconButton>
+      </form>
+
+      {/* Summary */}
+      <div className="grid grid-cols-2 gap-3 mb-5 sm:grid-cols-3 lg:grid-cols-6">
+        {[
+          { label: "Attended", value: summary.attended, color: "#22c55e" },
+          { label: "Not attended", value: summary.notAttended, color: "#f59e0b" },
+          { label: "Excused", value: summary.excused, color: "var(--primary)" },
+          { label: "Not marked", value: summary.notMarked, color: "#9ca3af" },
+          { label: "Active", value: summary.active, color: "#22c55e" },
+          { label: "Inactive", value: summary.inactive, color: "#ef4444" },
+        ].map((c) => (
+          <div key={c.label} className="rounded-lg border border-line bg-surface px-3 py-2.5">
+            <div className="text-xs text-muted">{c.label}</div>
+            <div className="text-xl font-semibold" style={{ color: c.color }}>{c.value}</div>
           </div>
+        ))}
+      </div>
+
+      {/* Table */}
+      <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2 }}>
+        <Table size="small">
+          <TableHead>
+            <TableRow sx={{ backgroundColor: "var(--surface-2)" }}>
+              <TableCell sx={thSx}>№</TableCell>
+              <TableCell sx={{ ...thSx, cursor: "pointer" }} onClick={() => toggleSort("name")}>
+                Name <SortIcon active={sortKey === "name"} dir={sortDir} />
+              </TableCell>
+              <TableCell sx={thSx}>Phone</TableCell>
+              <TableCell sx={thSx}>Status</TableCell>
+              <TableCell sx={{ ...thSx, cursor: "pointer" }} onClick={() => toggleSort("group")}>
+                Group <SortIcon active={sortKey === "group"} dir={sortDir} />
+              </TableCell>
+              <TableCell sx={thSx}>Teacher</TableCell>
+              <TableCell sx={thSx}>Time</TableCell>
+              <TableCell sx={thSx}>Days</TableCell>
+              <TableCell sx={thSx}>Attendance</TableCell>
+              <TableCell sx={thSx}>Course</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {pageSlice.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={10} align="center" sx={{ py: 6, color: "var(--muted)", fontSize: 14 }}>
+                  No Data
+                </TableCell>
+              </TableRow>
+            ) : (
+              pageSlice.map((row, i) => (
+                <TableRow key={row.uid} hover sx={{ "&:last-child td": { borderBottom: 0 } }}>
+                  <TableCell sx={{ color: "var(--muted)", fontSize: 13, width: 48 }}>{(safePage - 1) * PER_PAGE + i + 1}</TableCell>
+                  <TableCell sx={{ fontSize: 14, minWidth: 180 }}>{row.name}</TableCell>
+                  <TableCell sx={{ fontSize: 13, color: "var(--primary)", whiteSpace: "nowrap" }}>{row.phone}</TableCell>
+                  <TableCell sx={{ fontSize: 13, whiteSpace: "nowrap" }}>
+                    <span style={{ color: statusColor(row.status) }} className="font-medium">{row.status}</span>
+                  </TableCell>
+                  <TableCell sx={{ fontSize: 13 }}>{row.group}</TableCell>
+                  <TableCell sx={{ fontSize: 13 }}>{row.teacher}</TableCell>
+                  <TableCell sx={{ fontSize: 13, whiteSpace: "nowrap" }}>{row.lessonTime}</TableCell>
+                  <TableCell sx={{ fontSize: 13, color: "var(--muted)" }}>{row.days}</TableCell>
+                  <TableCell sx={{ fontSize: 13, whiteSpace: "nowrap" }}>
+                    <span style={{ color: attendanceColor(row.attendance) }} className="font-medium">{row.attendance}</span>
+                  </TableCell>
+                  <TableCell sx={{ fontSize: 13, color: "var(--muted)" }}>{row.course}</TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </TableContainer>
+
+      {/* Pagination */}
+      <div className="flex items-center justify-between mt-4 flex-wrap gap-3">
+        <span className="text-sm text-muted">
+          {filtered.length > 0
+            ? `${(safePage - 1) * PER_PAGE + 1}–${Math.min(safePage * PER_PAGE, filtered.length)} / ${filtered.length}`
+            : ""}
+        </span>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            disabled={safePage === 1}
+            className="px-3 py-1 text-sm border border-line rounded hover:bg-surface2 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            ‹
+          </button>
+          {paginationRange.map((p, idx) =>
+            p === "…" ? (
+              <span key={`ellipsis-${idx}`} className="px-2 text-sm text-muted">…</span>
+            ) : (
+              <button
+                key={p}
+                onClick={() => setPage(p)}
+                style={p === safePage ? { background: "var(--primary)" } : undefined}
+                className={`px-3 py-1 text-sm border rounded transition-colors ${
+                  p === safePage
+                    ? "text-white border-transparent"
+                    : "border-line hover:bg-surface2"
+                }`}
+              >
+                {p}
+              </button>
+            )
+          )}
+          <button
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            disabled={safePage === totalPages}
+            className="px-3 py-1 text-sm border border-line rounded hover:bg-surface2 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            ›
+          </button>
         </div>
       </div>
     </div>
   );
+};
+
+const thSx = {
+  fontWeight: 600,
+  fontSize: 13,
+  color: "var(--muted)",
+  whiteSpace: "nowrap" as const,
+  userSelect: "none" as const,
 };

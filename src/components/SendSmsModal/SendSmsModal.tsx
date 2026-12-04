@@ -1,16 +1,9 @@
 // src/components/SendSmsModal.tsx
 
-import { useState } from "react";
-import {
-  Drawer,
-  Box,
-  Typography,
-  IconButton,
-  TextField,
-  Button,
-  Divider,
-} from "@mui/material";
+import { useEffect, useState } from "react";
+import { Box, Button, Divider, Drawer, IconButton, TextField, Typography } from "@mui/material";
 import { MdClose } from "react-icons/md";
+import { useToast } from "../../Context/ToastContext";
 
 interface SendSmsModalProps {
   open: boolean;
@@ -20,6 +13,8 @@ interface SendSmsModalProps {
   /** Kimga yuborilayapti (ixtiyoriy, title uchun) */
   recipientLabel?: string; // e.g. "student" | "staff" | "debtor"
   sender?: string;
+  /** Yuborilgandan keyin chaqiriladi (masalan, tanlovni tozalash uchun) */
+  onSent?: (message: string) => void;
 }
 
 const SMS_PER_CHAR = 160;
@@ -30,16 +25,25 @@ export const SendSmsModal = ({
   selectedCount = 1,
   recipientLabel = "student",
   sender = "3700",
+  onSent,
 }: SendSmsModalProps) => {
+  const { toast } = useToast();
   const [message, setMessage] = useState("");
+
+  // Har safar ochilganda matn tozalanadi
+  useEffect(() => {
+    if (open) setMessage("");
+  }, [open]);
 
   const symbolCount = message.length;
   const smsCount = symbolCount === 0 ? 1 : Math.ceil(symbolCount / SMS_PER_CHAR);
+  const noRecipients = selectedCount <= 0;
 
   const handleSend = () => {
-    if (!message.trim()) return;
-    // TODO: real API call
-    console.log("Sending SMS:", { message, selectedCount, sender });
+    if (!message.trim() || noRecipients) return;
+    // Hozircha SMS-provayder ulanmagan (demo rejim) — haqiqiy yuborish backend ulanganda ishlaydi
+    toast("Demo rejim: SMS haqiqatda yuborilmaydi (SMS-provayder ulanmagan)", "info");
+    onSent?.(message);
     setMessage("");
     onClose();
   };
@@ -56,7 +60,7 @@ export const SendSmsModal = ({
       onClose={handleClose}
       PaperProps={{
         sx: {
-          width: 400,
+          width: "min(400px, 100vw)",
           p: 0,
           display: "flex",
           flexDirection: "column",
@@ -74,9 +78,9 @@ export const SendSmsModal = ({
         }}
       >
         <Typography fontWeight={600} fontSize={17}>
-          Send SMS to {recipientLabel}
+          {`Send SMS to ${recipientLabel}`}
         </Typography>
-        <IconButton size="small" onClick={handleClose}>
+        <IconButton size="small" onClick={handleClose} aria-label="Close">
           <MdClose size={20} />
         </IconButton>
       </Box>
@@ -95,7 +99,8 @@ export const SendSmsModal = ({
         {/* Textarea */}
         <TextField
           multiline
-          rows={5}
+          minRows={5}
+          maxRows={12}
           fullWidth
           placeholder="Enter a message"
           value={message}
@@ -109,13 +114,12 @@ export const SendSmsModal = ({
         />
 
         {/* Meta info */}
-        <Box sx={{ display: "flex", justifyContent: "space-between" }}>
+        <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1, flexWrap: "wrap" }}>
           <Typography fontSize={12} color="text.secondary">
-            {symbolCount} symbols ( ~ {smsCount} SMS )
+            {`${symbolCount} symbols ( ~ ${smsCount} SMS )`}
           </Typography>
-          <Typography fontSize={12} color="text.secondary">
-            {selectedCount} selected {recipientLabel}
-            {selectedCount !== 1 ? "s" : ""}
+          <Typography fontSize={12} color={noRecipients ? "error" : "text.secondary"}>
+            {`Recipients — ${selectedCount}`}
           </Typography>
         </Box>
 
@@ -123,18 +127,15 @@ export const SendSmsModal = ({
         <Button
           variant="contained"
           onClick={handleSend}
-          disabled={!message.trim()}
+          disabled={!message.trim() || noRecipients}
           sx={{
             alignSelf: "flex-start",
-            bgcolor: "#4a7fa5",
             borderRadius: 5,
             px: 4,
             py: 1,
             textTransform: "none",
             fontWeight: 600,
             fontSize: 14,
-            "&:hover": { bgcolor: "#3a6f95" },
-            "&.Mui-disabled": { bgcolor: "#b0c4d8", color: "#fff" },
           }}
         >
           Send SMS

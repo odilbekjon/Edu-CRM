@@ -1,37 +1,68 @@
 // src/pages/teachers/TeacherProfile.tsx
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { IconButton, Button } from "@mui/material";
+import {
+  Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Stack,
+  TextField, Typography,
+} from "@mui/material";
 import { IoArrowBack } from "react-icons/io5";
-import { MdEdit, MdClose } from "react-icons/md";
+import { MdEdit, MdClose, MdDeleteOutline } from "react-icons/md";
 import { BsFlag } from "react-icons/bs";
 import { type Group, type Teacher, type FlatStudent, formatDate } from "../../types/crm";
 import { useData } from "../../Context/DataContext";
 import { RightDrawer } from "../../components/RightDrawer";
+import { phoneDigits } from "../../api";
+import { formatPhoneInput } from "../../components/AddStudent/studentForm";
+import { PAGE_PX, usePermissions } from "../Students/shared";
 
+// Ochiq va to'q rejimda ham o'qiladigan rang juftliklari
 const BADGE_STYLES = {
-  blue:  { bg: "#E6F1FB", color: "var(--primary)", border: "#B5D4F4" },
-  green: { bg: "#E1F5EE", color: "#0F6E56", border: "#9FE1CB" },
-  amber: { bg: "#FAEEDA", color: "#BA7517", border: "#FAC775" },
+  blue:  { bg: "var(--primary-tint)", color: "var(--primary)", border: "var(--primary)" },
+  green: { bg: "rgba(16,185,129,0.14)", color: "#0e9f6e", border: "rgba(16,185,129,0.45)" },
+  amber: { bg: "rgba(245,158,11,0.15)", color: "#d97706", border: "rgba(245,158,11,0.5)" },
 };
 
 const AVATAR_COLORS = [
-  { bg: "#E6F1FB", text: "var(--primary)" },
-  { bg: "#E1F5EE", text: "#0F6E56" },
-  { bg: "#FAEEDA", text: "#BA7517" },
-  { bg: "#FBEAF0", text: "#993556" },
-  { bg: "#EAF3DE", text: "#3B6D11" },
+  { bg: "var(--primary-tint)", text: "var(--primary)" },
+  { bg: "rgba(16,185,129,0.16)", text: "#0e9f6e" },
+  { bg: "rgba(245,158,11,0.18)", text: "#d97706" },
+  { bg: "rgba(236,72,153,0.16)", text: "#db2777" },
+  { bg: "rgba(132,204,22,0.18)", text: "#65a30d" },
 ];
 
 function getAvatarColor(id: number) {
   return AVATAR_COLORS[id % AVATAR_COLORS.length];
 }
 function getInitials(name: string) {
-  return name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  return name.split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 }
 
 type TabType = "profile" | "history" | "salary";
+
+/* ── Izohlar (backendda yo'q — brauzer xotirasida, o'qituvchi bo'yicha) ── */
+interface TeacherNote { id: number; text: string; at: string }
+const notesKey = (teacherId: number) => `crm_teacher_notes_${teacherId}`;
+const loadNotes = (teacherId: number): TeacherNote[] => {
+  try {
+    const raw = localStorage.getItem(notesKey(teacherId));
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? (parsed as TeacherNote[]) : [];
+  } catch {
+    return [];
+  }
+};
+const saveNotes = (teacherId: number, list: TeacherNote[]) => {
+  try {
+    localStorage.setItem(notesKey(teacherId), JSON.stringify(list));
+  } catch {
+    /* xotira yopiq yoki to'lgan */
+  }
+};
+
+const inputSx = {
+  "& .MuiOutlinedInput-root": { borderRadius: "8px", fontSize: 13, bgcolor: "var(--surface)" },
+};
 
 /* ── Edit Drawer ── */
 const EditDrawer = ({
@@ -41,146 +72,188 @@ const EditDrawer = ({
   open: boolean;
   onClose: () => void;
 }) => {
-  const [phone, setPhone] = useState(teacher.phone ?? "");
-  const [name, setName] = useState(teacher.fullName ?? "");
-  const [gender, setGender] = useState(teacher.gender ?? "Male");
-  const [dob, setDob] = useState(teacher.dob ?? "");
   const { branches, updateTeacher } = useData();
-  const [branch, setBranch] = useState<string>(teacher.branch ?? "");
+  const [phone, setPhone] = useState("");
+  const [name, setName] = useState("");
+  const [gender, setGender] = useState("Male");
+  const [dob, setDob] = useState("");
+  const [branch, setBranch] = useState("");
+  const [percent, setPercent] = useState("");
+  const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+
+  // Har safar ochilganda joriy ma'lumotlar bilan to'ldiriladi
+  const latest = useRef(teacher);
+  latest.current = teacher;
+  useEffect(() => {
+    if (!open) return;
+    const t = latest.current;
+    setPhone(formatPhoneInput(t.phone ?? ""));
+    setName(t.fullName ?? "");
+    setGender(t.gender === "Female" ? "Female" : "Male");
+    setDob(t.dob ?? "");
+    setBranch(t.branch ?? "");
+    setPercent(t.percent ?? "");
+    setPassword("");
+    setSubmitted(false);
+  }, [open]);
+
+  const errors = {
+    name: name.trim().length < 2 ? "Name must be at least 2 characters" : "",
+    phone: phoneDigits(phone).length !== 9 ? "Phone number must have 9 digits" : "",
+    percent: percent !== "" && !(Number(percent) >= 0 && Number(percent) <= 100) ? "Percent must be between 0 and 100" : "",
+    password: password !== "" && password.length < 4 ? "Password must be at least 4 characters" : "",
+  };
+  const hasErrors = Object.values(errors).some(Boolean);
+  const err = (k: keyof typeof errors) => (submitted && errors[k] ? errors[k] : undefined);
 
   const submit = async () => {
+    if (saving) return;
+    setSubmitted(true);
+    if (hasErrors) return;
     setSaving(true);
-    const ok = await updateTeacher(teacher.id, { fullName: name, phone, dob, gender, branch });
-    setSaving(false);
-    if (ok) onClose();
+    try {
+      const ok = await updateTeacher(teacher.id, {
+        fullName: name, phone, dob, gender, branch, percent, ...(password ? { password } : {}),
+      });
+      if (ok) onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const inputStyle: React.CSSProperties = {
-    width: "100%", border: "1px solid var(--border)", borderRadius: 8,
-    padding: "10px 12px", fontSize: 13, color: "var(--ink)", outline: "none",
-    boxSizing: "border-box", background: "var(--surface)",
-  };
-  const labelStyle: React.CSSProperties = {
-    fontSize: 13, fontWeight: 500, color: "var(--ink)", marginBottom: 6, display: "block",
-  };
+  const label = (text: string) => (
+    <Typography fontSize={13} fontWeight={500} color="var(--ink)" mb={0.75}>{text}</Typography>
+  );
 
   return (
     <RightDrawer open={open} onClose={onClose} title="Edit Teacher" width={440}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <div>
-            <label style={labelStyle}>Phone</label>
-            <div style={{ display: "flex", gap: 8 }}>
-              <div style={{ ...inputStyle, width: 72, flexShrink: 0, color: "var(--text)", display: "flex", alignItems: "center", justifyContent: "center" }}>+998</div>
-              <input style={{ ...inputStyle, flex: 1 }} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="93 986 66 76" />
-            </div>
-          </div>
-          <div>
-            <label style={labelStyle}>Name</label>
-            <input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div>
-            <label style={labelStyle}>Branch</label>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px 12px" }}>
-              {branches.map((b) => (
-                <label key={b.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--ink)", cursor: "pointer" }}>
-                  <input type="radio" name="teacher-branch" checked={branch === b.name} onChange={() => setBranch(b.name)} style={{ accentColor: "var(--primary)", width: 15, height: 15 }} />
-                  {b.name}
-                </label>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label style={labelStyle}>Date of birth</label>
-            <input type="date" style={{ ...inputStyle, color: dob ? "var(--ink)" : "var(--muted)" }} value={dob} onChange={(e) => setDob(e.target.value)} />
-          </div>
-          <div>
-            <label style={labelStyle}>Gender</label>
-            <div style={{ display: "flex", gap: 20 }}>
-              {["Male", "Female"].map((g) => (
-                <label key={g} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
-                  <input type="radio" name="gender" checked={gender === g} onChange={() => setGender(g)} style={{ accentColor: "var(--primary)" }} />
-                  {g}
-                </label>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label style={labelStyle}>Photo</label>
-            <div style={{ display: "flex", border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden" }}>
-              <div style={{ flex: 1, padding: "10px 12px", fontSize: 13, color: "var(--muted)" }}>No file chosen</div>
-              <label style={{ padding: "10px 18px", background: "var(--surface-2)", borderLeft: "1px solid var(--border)", fontSize: 13, color: "var(--ink)", cursor: "pointer", userSelect: "none" }}>
-                Browse<input type="file" style={{ display: "none" }} />
-              </label>
-            </div>
-          </div>
-          <div style={{ textAlign: "right" }}>
-            <span style={{ fontSize: 12, color: "var(--primary)", cursor: "pointer" }}>+ Set password</span>
-          </div>
-          <button onClick={submit} disabled={saving} style={{ background: "var(--primary)", color: "#fff", border: "none", borderRadius: 10, padding: "12px 28px", fontSize: 14, fontWeight: 600, cursor: saving ? "wait" : "pointer", alignSelf: "flex-start" }}>{saving ? "Saving..." : "Submit"}</button>
-        </div>
+      <Stack component="form" noValidate gap={2.5} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <Box>
+          {label("Phone")}
+          <Stack direction="row" gap={1} alignItems="flex-start">
+            <Box sx={{ border: "1px solid var(--border)", borderRadius: "8px", px: 1.5, display: "flex", alignItems: "center", fontSize: 13, color: "var(--text)", bgcolor: "var(--surface-2)", alignSelf: "stretch", maxHeight: 40 }}>
+              +998
+            </Box>
+            <TextField
+              size="small" fullWidth value={phone} placeholder="93 986 66 76" sx={inputSx}
+              onChange={(e) => setPhone(formatPhoneInput(e.target.value))}
+              error={Boolean(err("phone"))} helperText={err("phone")} inputProps={{ inputMode: "tel" }}
+            />
+          </Stack>
+        </Box>
+        <Box>
+          {label("Name")}
+          <TextField
+            size="small" fullWidth value={name} onChange={(e) => setName(e.target.value)} sx={inputSx}
+            error={Boolean(err("name"))} helperText={err("name")}
+          />
+        </Box>
+        <Box>
+          {label("Branch")}
+          <TextField select size="small" fullWidth value={branch} onChange={(e) => setBranch(e.target.value)} sx={inputSx}>
+            <MenuItem value=""><em>No branch</em></MenuItem>
+            {branches.map((b) => <MenuItem key={b.id} value={b.name}>{b.name}</MenuItem>)}
+          </TextField>
+        </Box>
+        <Box>
+          {label("Date of birth")}
+          <TextField
+            type="date" size="small" fullWidth value={dob} onChange={(e) => setDob(e.target.value)}
+            InputLabelProps={{ shrink: true }} sx={inputSx}
+          />
+        </Box>
+        <Box>
+          {label("Gender")}
+          <TextField select size="small" fullWidth value={gender} onChange={(e) => setGender(e.target.value)} sx={inputSx}>
+            <MenuItem value="Male">Male</MenuItem>
+            <MenuItem value="Female">Female</MenuItem>
+          </TextField>
+        </Box>
+        <Box>
+          {label("Salary percent (%)")}
+          <TextField
+            type="number" size="small" fullWidth value={percent} onChange={(e) => setPercent(e.target.value)} sx={inputSx}
+            inputProps={{ min: 0, max: 100 }} error={Boolean(err("percent"))} helperText={err("percent")}
+          />
+        </Box>
+        <Box>
+          {label("New password (optional)")}
+          <TextField
+            type="password" size="small" fullWidth value={password} onChange={(e) => setPassword(e.target.value)} sx={inputSx}
+            autoComplete="new-password" error={Boolean(err("password"))} helperText={err("password")}
+          />
+        </Box>
+        <Stack direction="row" gap={1.5}>
+          <Button type="submit" variant="contained" disabled={saving} sx={{ borderRadius: "10px", px: 4, py: 1.1, fontWeight: 600 }}>
+            {saving ? "Saving..." : "Submit"}
+          </Button>
+          <Button onClick={onClose} sx={{ color: "var(--muted)" }}>Cancel</Button>
+        </Stack>
+      </Stack>
     </RightDrawer>
   );
 };
 
-/* ── Flag Dropdown ── */
-const FlagDropdown = ({ open, onClose, anchorRef }: { open: boolean; onClose: () => void; anchorRef: React.RefObject<HTMLDivElement> }) => {
+/* ── Izoh qo'shish ── */
+const NoteDialog = ({ open, onClose, onSave }: { open: boolean; onClose: () => void; onSave: (text: string) => void }) => {
   const [comment, setComment] = useState("");
-  const dropRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ top: 0, left: 0 });
-
-  useEffect(() => {
-    if (open && anchorRef.current) {
-      const rect = anchorRef.current.getBoundingClientRect();
-      setPos({ top: rect.bottom + 8, left: rect.left });
-    }
-  }, [open, anchorRef]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (dropRef.current && !dropRef.current.contains(e.target as Node) && anchorRef.current && !anchorRef.current.contains(e.target as Node)) onClose();
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open, onClose, anchorRef]);
-
-  if (!open) return null;
+  useEffect(() => { if (open) setComment(""); }, [open]);
   return (
-    <div ref={dropRef} style={{ position: "fixed", top: pos.top, left: pos.left, zIndex: 1400, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, boxShadow: "0 8px 32px rgba(0,0,0,0.13)", padding: "16px", width: 280, animation: "dropDown 0.18s ease" }}>
-      <style>{`@keyframes dropDown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }`}</style>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-        <span style={{ fontSize: 14, fontWeight: 600, color: "var(--ink)", display: "flex", alignItems: "center", gap: 6 }}>
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" PaperProps={{ sx: { borderRadius: 3, m: { xs: 2, sm: 4 } } }}>
+      <DialogTitle sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
+        <Typography component="span" fontSize={15} fontWeight={600} sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
           <BsFlag size={14} color="#e05c5c" /> Add Comment
-        </span>
-        <MdClose size={16} color="var(--muted)" style={{ cursor: "pointer" }} onClick={onClose} />
-      </div>
-      <textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Write a comment..." style={{ width: "100%", minHeight: 90, border: "1px solid var(--border)", borderRadius: 8, padding: "10px 12px", fontSize: 13, color: "var(--ink)", outline: "none", resize: "vertical", boxSizing: "border-box", fontFamily: "inherit" }} />
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
-        <button onClick={onClose} style={{ padding: "8px 14px", fontSize: 12, border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface)", cursor: "pointer", color: "var(--muted)" }}>Cancel</button>
-        <button onClick={() => { onClose(); setComment(""); }} style={{ padding: "8px 14px", fontSize: 12, border: "none", borderRadius: 8, background: "var(--primary)", color: "#fff", cursor: "pointer", fontWeight: 600 }}>Save</button>
-      </div>
-    </div>
+        </Typography>
+        <IconButton size="small" onClick={onClose} aria-label="Close" sx={{ color: "var(--muted)" }}><MdClose size={18} /></IconButton>
+      </DialogTitle>
+      <DialogContent>
+        <TextField
+          fullWidth multiline minRows={4} autoFocus placeholder="Write a comment..." value={comment}
+          onChange={(e) => setComment(e.target.value)} sx={{ mt: 1, ...inputSx }}
+        />
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2.5 }}>
+        <Button onClick={onClose} sx={{ color: "var(--muted)" }}>Cancel</Button>
+        <Button variant="contained" disabled={!comment.trim()} onClick={() => { onSave(comment.trim()); onClose(); }} sx={{ borderRadius: 2 }}>
+          Save
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 };
 
 /* ── GroupCard ── */
 const GroupCard = ({ group, isSelected, onSelect }: { group: Group; isSelected: boolean; onSelect: () => void }) => {
-  const badgeStyle = BADGE_STYLES[group.badgeColor];
+  const badgeStyle = BADGE_STYLES[group.badgeColor] ?? BADGE_STYLES.blue;
   return (
-    <div onClick={onSelect} style={{ border: isSelected ? "1.5px solid var(--primary)" : "1px solid var(--border)", borderRadius: 10, padding: "11px 14px", cursor: "pointer", background: isSelected ? "var(--primary-tint)" : "var(--surface)", transition: "all 0.15s", display: "flex", alignItems: "center", gap: 10 }}>
-      <div style={{ flexShrink: 0, width: 110 }}>
-        <span style={{ display: "inline-block", fontSize: 10, fontWeight: 500, padding: "2px 7px", borderRadius: 5, background: badgeStyle.bg, color: badgeStyle.color, border: `1px solid ${badgeStyle.border}`, marginBottom: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{group.badge}</span>
-        <div style={{ fontSize: 13, fontWeight: 500, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{group.name}</div>
-      </div>
-      <div style={{ flex: 1, textAlign: "center", fontSize: 11, color: "var(--muted)", lineHeight: 1.6 }}>
-        <div>{formatDate(group.startDate)} — {formatDate(group.endDate)}</div>
+    <Box
+      role="button" tabIndex={0} onClick={onSelect}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(); } }}
+      sx={{
+        border: isSelected ? "1.5px solid var(--primary)" : "1px solid var(--border)", borderRadius: "10px", p: "11px 14px",
+        cursor: "pointer", bgcolor: isSelected ? "var(--primary-tint)" : "var(--surface)", transition: "all 0.15s",
+        display: "flex", alignItems: "center", gap: 1.25, flexWrap: "wrap",
+        "&:hover": { borderColor: "var(--primary)" },
+      }}
+    >
+      <Box sx={{ flex: "0 0 110px", minWidth: 0 }}>
+        {group.badge && (
+          <Box component="span" sx={{ display: "inline-block", fontSize: 10, fontWeight: 500, px: 0.9, py: 0.25, borderRadius: "5px", bgcolor: badgeStyle.bg, color: badgeStyle.color, border: `1px solid ${badgeStyle.border}`, mb: 0.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>
+            {group.badge}
+          </Box>
+        )}
+        <Box sx={{ fontSize: 13, fontWeight: 500, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{group.name}</Box>
+      </Box>
+      <Box sx={{ flex: "1 1 120px", textAlign: "center", fontSize: 11, color: "var(--muted)", lineHeight: 1.6 }}>
+        <div>{`${formatDate(group.startDate)} — ${formatDate(group.endDate)}`}</div>
         <div>{group.schedule}</div>
-      </div>
-      <div style={{ width: 32, height: 32, borderRadius: 8, background: "var(--primary)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 600, flexShrink: 0 }}>
-        {group.students.length}
-      </div>
-    </div>
+      </Box>
+      <Box sx={{ width: 32, height: 32, borderRadius: "8px", bgcolor: "var(--primary)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 600, flexShrink: 0, ml: "auto" }}>
+        {group.studentCount}
+      </Box>
+    </Box>
   );
 };
 
@@ -196,44 +269,42 @@ const StudentTooltip = ({
   const balance = flatStudent.balance ?? 0;
 
   return (
-    <div style={{ position: "fixed", top: position.top, left: position.left, zIndex: 2000, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, boxShadow: "0 8px 32px rgba(0,0,0,0.15)", padding: "16px", width: 240, pointerEvents: "none", animation: "tooltipFadeIn 0.15s ease" }}>
-      <style>{`@keyframes tooltipFadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }`}</style>
+    <Box sx={{ position: "fixed", top: position.top, left: position.left, zIndex: 2000, bgcolor: "var(--surface)", border: "1px solid var(--border)", borderRadius: 3, boxShadow: "var(--shadow-md)", p: 2, width: 240, pointerEvents: "none" }}>
+      <Box sx={{ mb: 1.25 }}>
+        <Box sx={{ fontSize: 14, fontWeight: 600, color: "var(--ink)" }}>{flatStudent.name}</Box>
+        <Box sx={{ fontSize: 11, color: "var(--muted)", mt: 0.25 }}>{`(id: ${flatStudent.uid})`}</Box>
+      </Box>
 
-      <div style={{ marginBottom: 10 }}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: "var(--ink)" }}>{flatStudent.name}</div>
-        <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>(id: {flatStudent.uid})</div>
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-        <span style={{ fontSize: 11, color: flatStudent.active ? "#0F6E56" : "var(--muted)", fontWeight: 500 }}>
+      <Stack direction="row" alignItems="center" gap={1} mb={1.25}>
+        <Box component="span" sx={{ fontSize: 11, color: flatStudent.active ? "#0e9f6e" : "var(--muted)", fontWeight: 500 }}>
           {flatStudent.active ? "Active (Learns)" : "Inactive"}
-        </span>
+        </Box>
         {balance < 0 && (
-          <span style={{ background: "#ef4444", color: "#fff", borderRadius: 6, padding: "2px 8px", fontSize: 11, fontWeight: 600 }}>Debtor</span>
+          <Box component="span" sx={{ bgcolor: "#ef4444", color: "#fff", borderRadius: "6px", px: 1, py: 0.25, fontSize: 11, fontWeight: 600 }}>Debtor</Box>
         )}
-      </div>
+      </Stack>
 
-      <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "10px 0" }} />
+      <Box component="hr" sx={{ border: "none", borderTop: "1px solid var(--border)", my: 1.25 }} />
 
-      <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>Phone</div>
-      <div style={{ fontSize: 13, color: "var(--ink)", fontWeight: 500, marginBottom: 10 }}>{flatStudent.phone}</div>
+      <Box sx={{ fontSize: 12, color: "var(--muted)", mb: 0.5 }}>Phone</Box>
+      <Box sx={{ fontSize: 13, color: "var(--ink)", fontWeight: 500, mb: 1.25 }}>{flatStudent.phone}</Box>
 
-      <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 6 }}>Balance</div>
-      <div style={{ marginBottom: 10 }}>
-        <span style={{ display: "inline-block", background: balance < 0 ? "#ef4444" : "#16a34a", color: "#fff", borderRadius: 8, padding: "4px 12px", fontSize: 13, fontWeight: 700 }}>
-          {balance > 0 ? "+" : ""}{balance.toLocaleString("ru-RU")} UZS
-        </span>
-      </div>
+      <Box sx={{ fontSize: 12, color: "var(--muted)", mb: 0.75 }}>Balance</Box>
+      <Box sx={{ mb: 1.25 }}>
+        <Box component="span" sx={{ display: "inline-block", bgcolor: balance < 0 ? "#ef4444" : "#16a34a", color: "#fff", borderRadius: 2, px: 1.5, py: 0.5, fontSize: 13, fontWeight: 700 }}>
+          {`${balance > 0 ? "+" : ""}${balance.toLocaleString("ru-RU")} UZS`}
+        </Box>
+      </Box>
 
-      <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "10px 0" }} />
+      <Box component="hr" sx={{ border: "none", borderTop: "1px solid var(--border)", my: 1.25 }} />
 
-      <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>Group</div>
-      <div style={{ fontSize: 13, color: "var(--ink)", marginBottom: 10 }}>{flatStudent.groupName}</div>
+      <Box sx={{ fontSize: 12, color: "var(--muted)", mb: 0.5 }}>Group</Box>
+      <Box sx={{ fontSize: 13, color: "var(--ink)", mb: 1.25 }}>{flatStudent.groupName}</Box>
 
-      <div style={{ borderTop: "1px solid var(--border)", paddingTop: 10, textAlign: "right" }}>
-        <span style={{ fontSize: 12, color: "var(--primary)", fontWeight: 500 }}>Go to profile →</span>
-      </div>
-    </div>
+      <Box sx={{ borderTop: "1px solid var(--border)", pt: 1.25, textAlign: "right" }}>
+        <Box component="span" sx={{ fontSize: 12, color: "var(--primary)", fontWeight: 500 }}>Go to profile →</Box>
+      </Box>
+    </Box>
   );
 };
 
@@ -252,17 +323,20 @@ const StudentRow = ({
   const rowRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // uid = `${groupId}-${student.id}` — buildFlatStudents() bilan to'liq mos
+  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+
+  // uid = `${groupId}-${student.id}` — toFlatStudents() bilan to'liq mos
   const uid = `${groupId}-${student.id}`;
   const flatStudent = allFlatStudents.find((s) => s.uid === uid);
 
   const handleMouseEnter = () => {
+    if (typeof window.matchMedia === "function" && !window.matchMedia("(hover: hover)").matches) return;
     if (rowRef.current) {
       const rect = rowRef.current.getBoundingClientRect();
       const leftCandidate = rect.left - 256;
       setTooltipPos({
-        top: Math.min(rect.top, window.innerHeight - 380),
-        left: leftCandidate > 0 ? leftCandidate : rect.right + 8,
+        top: Math.max(8, Math.min(rect.top, window.innerHeight - 380)),
+        left: leftCandidate > 8 ? leftCandidate : Math.min(rect.right + 8, window.innerWidth - 250),
       });
     }
     timerRef.current = setTimeout(() => setHovered(true), 200);
@@ -275,16 +349,20 @@ const StudentRow = ({
 
   return (
     <>
-      <div
+      <Box
         ref={rowRef}
         onClick={() => onNavigate(uid)}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
-        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 16px", borderBottom: !isLast ? "1px solid var(--border)" : "none", cursor: "pointer", background: hovered ? "var(--primary-tint)" : "transparent", transition: "background 0.12s" }}
+        sx={{
+          display: "flex", justifyContent: "space-between", alignItems: "center", gap: 1, flexWrap: "wrap", px: 2, py: 1,
+          borderBottom: !isLast ? "1px solid var(--border)" : "none", cursor: "pointer",
+          bgcolor: hovered ? "var(--primary-tint)" : "transparent", transition: "background 0.12s",
+        }}
       >
-        <span style={{ fontSize: 12, color: hovered ? "var(--primary)" : "var(--ink)", fontWeight: hovered ? 500 : 400, transition: "color 0.12s" }}>{student.name}</span>
-        <span style={{ fontSize: 11, color: "var(--muted)" }}>{student.phone}</span>
-      </div>
+        <Box component="span" sx={{ fontSize: 12, color: hovered ? "var(--primary)" : "var(--ink)", fontWeight: hovered ? 500 : 400, transition: "color 0.12s" }}>{student.name}</Box>
+        <Box component="span" sx={{ fontSize: 11, color: "var(--muted)" }}>{student.phone}</Box>
+      </Box>
       <StudentTooltip flatStudent={flatStudent} visible={hovered} position={tooltipPos} />
     </>
   );
@@ -299,33 +377,43 @@ const StudentsList = ({
   onNavigateToStudent: (uid: string) => void;
   allFlatStudents: FlatStudent[];
 }) => {
-  const badgeStyle = BADGE_STYLES[group.badgeColor];
+  const badgeStyle = BADGE_STYLES[group.badgeColor] ?? BADGE_STYLES.blue;
+  const enrolled = group.students.filter((s) => s.enrolled !== false);
   return (
-    <div style={{ border: "1px solid var(--border)", borderRadius: 12, overflow: "hidden", background: "var(--surface)", display: "flex", flexDirection: "column" }}>
-      <div style={{ padding: "14px 16px 12px", borderBottom: "1px solid var(--border)", background: "var(--surface-2)" }}>
-        <span style={{ display: "inline-block", fontSize: 10, fontWeight: 500, padding: "2px 8px", borderRadius: 6, background: badgeStyle.bg, color: badgeStyle.color, border: `1px solid ${badgeStyle.border}`, marginBottom: 6 }}>{group.badge}</span>
-        <div style={{ fontSize: 15, fontWeight: 500, color: "var(--ink)" }}>{group.name}</div>
-        <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 3 }}>
-          Room: <strong style={{ color: "var(--ink)" }}>{group.room}</strong>
-          &nbsp;&nbsp; Start: <strong style={{ color: "var(--ink)" }}>{group.schedule.split("• ")[1]}</strong>
-        </div>
-      </div>
-      <div style={{ overflowY: "auto", maxHeight: 360 }}>
-        {group.students.map((s, idx) => (
+    <Box sx={{ border: "1px solid var(--border)", borderRadius: 3, overflow: "hidden", bgcolor: "var(--surface)", display: "flex", flexDirection: "column" }}>
+      <Box sx={{ p: "14px 16px 12px", borderBottom: "1px solid var(--border)", bgcolor: "var(--surface-2)" }}>
+        {group.badge && (
+          <Box component="span" sx={{ display: "inline-block", fontSize: 10, fontWeight: 500, px: 1, py: 0.25, borderRadius: "6px", bgcolor: badgeStyle.bg, color: badgeStyle.color, border: `1px solid ${badgeStyle.border}`, mb: 0.75 }}>
+            {group.badge}
+          </Box>
+        )}
+        <Box sx={{ fontSize: 15, fontWeight: 500, color: "var(--ink)" }}>{group.name}</Box>
+        <Box sx={{ fontSize: 12, color: "var(--muted)", mt: 0.4 }}>
+          Room: <Box component="strong" sx={{ color: "var(--ink)" }}>{group.room || "—"}</Box>
+          {"  "}Start: <Box component="strong" sx={{ color: "var(--ink)" }}>{group.lessonStartTime}</Box>
+        </Box>
+      </Box>
+      <Box sx={{ overflowY: "auto", maxHeight: 360 }}>
+        {enrolled.length === 0 && (
+          <Box sx={{ p: 2.5, textAlign: "center", fontSize: 13, color: "var(--muted)" }}>No students found</Box>
+        )}
+        {enrolled.map((s, idx) => (
           <StudentRow
             key={s.id}
             student={s}
             groupId={group.id}
-            isLast={idx === group.students.length - 1}
+            isLast={idx === enrolled.length - 1}
             onNavigate={onNavigateToStudent}
             allFlatStudents={allFlatStudents}
           />
         ))}
-      </div>
-      <div style={{ padding: "10px 16px", borderTop: "1px solid var(--border)", textAlign: "right" }}>
-        <span onClick={onGoToGroup} style={{ fontSize: 12, color: "var(--primary)", cursor: "pointer", fontWeight: 500 }}>Go to group →</span>
-      </div>
-    </div>
+      </Box>
+      <Box sx={{ p: "10px 16px", borderTop: "1px solid var(--border)", textAlign: "right" }}>
+        <Box component="span" role="link" tabIndex={0} onClick={onGoToGroup} onKeyDown={(e) => { if (e.key === "Enter") onGoToGroup(); }} sx={{ fontSize: 12, color: "var(--primary)", cursor: "pointer", fontWeight: 500, "&:hover": { textDecoration: "underline" } }}>
+          Go to group →
+        </Box>
+      </Box>
+    </Box>
   );
 };
 
@@ -334,11 +422,10 @@ const StudentsList = ({
    HistoryTab
 ══════════════════════════════════════════ */
 // Harakatlar tarixi (audit log) hali backendda yo'q
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const HistoryTab = ({ teacher: _teacher }: { teacher: Teacher }) => (
-  <div style={{ padding: 48, textAlign: "center", color: "var(--muted)", fontSize: 14 }}>
+const HistoryTab = () => (
+  <Box sx={{ p: 6, textAlign: "center", color: "var(--muted)", fontSize: 14 }}>
     No data available
-  </div>
+  </Box>
 );
 
 /* ══════════════════════════════════════════
@@ -359,105 +446,81 @@ interface SalaryRow {
   salaryType: string;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const SalaryTab = ({ teacher: _teacher }: { teacher: Teacher }) => {
+/** Oxirgi 12 oy: "2026-05" ... */
+const lastMonths = (n: number) => {
+  const now = new Date();
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  });
+};
+
+const SalaryTab = () => {
+  const months = useMemo(() => ["—", ...lastMonths(12)], []);
   const [selectedMonth, setSelectedMonth] = useState<string>("—");
 
-  // Mock: no data for salary (matches screenshot "No Data")
+  // Oylik hisoblash hali backendda yo'q (Finance → Salaries ham faqat interfeys)
   const rows: SalaryRow[] = [];
   const total = rows.reduce((s, r) => s + Number(r.estimatedAmount.replace(/\D/g, "") || 0), 0);
 
-  const months = ["—", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"];
-
-  const thStyle: React.CSSProperties = {
-    padding: "12px 14px",
-    fontSize: 13,
-    fontWeight: 500,
-    color: "var(--muted)",
-    textAlign: "left",
-    borderBottom: "1px solid var(--border)",
-    whiteSpace: "nowrap",
-  };
+  const thSx = { px: 1.75, py: 1.5, fontSize: 13, fontWeight: 500, color: "var(--muted)", textAlign: "left", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" } as const;
+  const tdSx = { px: 1.75, py: 1.25, fontSize: 13, color: "var(--ink)" } as const;
 
   return (
-    <div>
-      {/* Month selector */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
-        <select
-          value={selectedMonth}
-          onChange={(e) => setSelectedMonth(e.target.value)}
-          style={{
-            border: "1px solid var(--border)",
-            borderRadius: 6,
-            padding: "5px 10px",
-            fontSize: 13,
-            color: "var(--ink)",
-            outline: "none",
-            background: "var(--surface)",
-            cursor: "pointer",
-          }}
+    <Box>
+      <Stack direction="row" alignItems="center" gap={1.25} mb={0.75}>
+        <TextField
+          select size="small" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)}
+          sx={{ minWidth: 140, "& .MuiOutlinedInput-root": { fontSize: 13, borderRadius: "6px" } }}
         >
-          {months.map((m) => (
-            <option key={m} value={m}>{m}</option>
-          ))}
-        </select>
-        <span style={{ fontSize: 13, color: "var(--muted)" }}>—</span>
-      </div>
+          {months.map((m) => <MenuItem key={m} value={m} sx={{ fontSize: 13 }}>{m}</MenuItem>)}
+        </TextField>
+      </Stack>
 
-      {/* Total */}
-      <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 16 }}>
-        Total: <span style={{ color: "var(--ink)", fontWeight: 500 }}>{total.toLocaleString("ru-RU")}</span>
-      </div>
+      <Box sx={{ fontSize: 13, color: "var(--muted)", mb: 2 }}>
+        Total: <Box component="span" sx={{ color: "var(--ink)", fontWeight: 500 }}>{total.toLocaleString("ru-RU")}</Box>
+      </Box>
 
-      {/* Table */}
-      <div style={{ border: "1px solid var(--border)", borderRadius: 12, overflow: "hidden", background: "var(--surface)" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+      <Box sx={{ border: "1px solid var(--border)", borderRadius: 3, overflowX: "auto", bgcolor: "var(--surface)" }}>
+        <Box component="table" sx={{ width: "100%", minWidth: 760, borderCollapse: "collapse" }}>
           <thead>
-            <tr style={{ background: "var(--surface)" }}>
+            <tr>
               {[
-                "No",
-                "Group / Course",
-                "Student",
-                "Lessons / Present / Absent / Not Marked",
-                "Setting amount",
-                "Estimated amount",
-                "Calc setting",
-                "Salary type",
+                "No", "Group / Course", "Student", "Lessons / Present / Absent / Not Marked",
+                "Setting amount", "Estimated amount", "Calc setting", "Salary type",
               ].map((h) => (
-                <th key={h} style={thStyle}>{h}</th>
+                <Box component="th" key={h} sx={thSx}>{h}</Box>
               ))}
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={8} style={{ textAlign: "center", padding: "32px 0", fontSize: 14, color: "var(--muted)" }}>
+                <Box component="td" colSpan={8} sx={{ textAlign: "center", py: 4, fontSize: 14, color: "var(--muted)" }}>
                   No Data
-                </td>
+                </Box>
               </tr>
             ) : (
               rows.map((row) => (
-                <tr key={row.no} style={{ borderBottom: "1px solid var(--border)" }}>
-                  <td style={{ padding: "10px 14px", fontSize: 13, color: "var(--muted)" }}>{row.no}</td>
-                  <td style={{ padding: "10px 14px", fontSize: 13, color: "var(--ink)" }}>
+                <Box component="tr" key={row.no} sx={{ borderBottom: "1px solid var(--border)" }}>
+                  <Box component="td" sx={{ ...tdSx, color: "var(--muted)" }}>{row.no}</Box>
+                  <Box component="td" sx={tdSx}>
                     <div style={{ fontWeight: 500 }}>{row.groupName}</div>
                     <div style={{ fontSize: 11, color: "var(--muted)" }}>{row.course}</div>
-                  </td>
-                  <td style={{ padding: "10px 14px", fontSize: 13, color: "var(--ink)" }}>{row.student}</td>
-                  <td style={{ padding: "10px 14px", fontSize: 13, color: "var(--ink)" }}>
-                    {row.lessons} / {row.present} / {row.absent} / {row.notMarked}
-                  </td>
-                  <td style={{ padding: "10px 14px", fontSize: 13, color: "var(--ink)" }}>{row.settingAmount}</td>
-                  <td style={{ padding: "10px 14px", fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>{row.estimatedAmount}</td>
-                  <td style={{ padding: "10px 14px", fontSize: 13, color: "var(--ink)" }}>{row.calcSetting}</td>
-                  <td style={{ padding: "10px 14px", fontSize: 13, color: "var(--ink)" }}>{row.salaryType}</td>
-                </tr>
+                  </Box>
+                  <Box component="td" sx={tdSx}>{row.student}</Box>
+                  <Box component="td" sx={tdSx}>{`${row.lessons} / ${row.present} / ${row.absent} / ${row.notMarked}`}</Box>
+                  <Box component="td" sx={tdSx}>{row.settingAmount}</Box>
+                  <Box component="td" sx={{ ...tdSx, fontWeight: 600 }}>{row.estimatedAmount}</Box>
+                  <Box component="td" sx={tdSx}>{row.calcSetting}</Box>
+                  <Box component="td" sx={tdSx}>{row.salaryType}</Box>
+                </Box>
               ))
             )}
           </tbody>
-        </table>
-      </div>
-    </div>
+        </Box>
+      </Box>
+    </Box>
   );
 };
 
@@ -467,25 +530,30 @@ const SalaryTab = ({ teacher: _teacher }: { teacher: Teacher }) => {
 export const TeacherProfile = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const perms = usePermissions();
   const [activeTab, setActiveTab] = useState<TabType>("profile");
   const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
   const [editOpen, setEditOpen] = useState(false);
-  const [flagOpen, setFlagOpen] = useState(false);
-  const flagAnchorRef = useRef<HTMLDivElement>(null);
+  const [noteOpen, setNoteOpen] = useState(false);
 
-  // buildFlatStudents bir marta — barcha StudentRow lar uchun
   const { students: allFlatStudents, teachers, loading } = useData();
 
-  const teacher = teachers.find((t) => t.id === Number(id));
+  const teacherId = Number(id);
+  const teacher = teachers.find((t) => t.id === teacherId);
 
-  if (!teacher && loading) return <div style={{ padding: 40, color: "var(--muted)" }}>Loading...</div>;
+  const [notes, setNotes] = useState<TeacherNote[]>(() => loadNotes(teacherId));
+  useEffect(() => { setNotes(loadNotes(teacherId)); setSelectedGroupId(null); }, [teacherId]);
+
+  if (!teacher && loading) {
+    return <Box sx={{ p: 5, display: "grid", placeItems: "center" }}><CircularProgress size={28} /></Box>;
+  }
 
   if (!teacher) {
     return (
-      <div style={{ padding: 40, textAlign: "center", color: "var(--muted)" }}>
+      <Box sx={{ p: 5, textAlign: "center", color: "var(--muted)" }}>
         <p>Teacher not found.</p>
         <Button onClick={() => navigate("/teachers")} sx={{ mt: 2 }}>← Back to Teachers</Button>
-      </div>
+      </Box>
     );
   }
 
@@ -499,89 +567,139 @@ export const TeacherProfile = () => {
     { key: "salary", label: "Salary" },
   ];
 
-  const iconBtn = (icon: React.ReactNode, onClick: () => void, ref?: React.RefObject<HTMLDivElement>) => (
-    <div ref={ref} onClick={onClick}
-      style={{ width: 30, height: 30, border: "1px solid var(--border)", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: "var(--muted)", background: "var(--surface)", transition: "background 0.15s" }}
-      onMouseEnter={(e) => (e.currentTarget.style.background = "var(--surface-2)")}
-      onMouseLeave={(e) => (e.currentTarget.style.background = "var(--surface)")}
-    >
-      {icon}
-    </div>
-  );
+  const addNote = (text: string) => {
+    const next = [{ id: Date.now(), text, at: new Date().toISOString() }, ...notes];
+    setNotes(next);
+    saveNotes(teacher.id, next);
+  };
+  const removeNote = (noteId: number) => {
+    const next = notes.filter((n) => n.id !== noteId);
+    setNotes(next);
+    saveNotes(teacher.id, next);
+  };
+
+  const iconBtnSx = { width: 30, height: 30, border: "1px solid var(--border)", color: "var(--muted)", bgcolor: "var(--surface)", "&:hover": { bgcolor: "var(--surface-2)" } };
 
   return (
-    <div style={{ padding: "10px" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4, padding: "16px 0 0" }}>
-        <IconButton size="small" onClick={() => navigate(-1)}><IoArrowBack size={18} /></IconButton>
-        <span style={{ fontSize: 22, fontWeight: 500 }}>{teacher.fullName}</span>
-      </div>
+    <Box sx={{ p: PAGE_PX }}>
+      <Stack direction="row" alignItems="center" gap={1.25} sx={{ mb: 0.5, pt: 1 }}>
+        <IconButton size="small" aria-label="Back" onClick={() => navigate(-1)}><IoArrowBack size={18} /></IconButton>
+        <Typography sx={{ fontSize: { xs: 18, sm: 22 }, fontWeight: 500, wordBreak: "break-word" }}>{teacher.fullName}</Typography>
+      </Stack>
 
-      <div style={{ display: "flex", borderBottom: "1px solid var(--border)", marginBottom: 24 }}>
+      <Box sx={{ display: "flex", borderBottom: "1px solid var(--border)", mb: 3, overflowX: "auto" }}>
         {tabs.map((tab) => (
-          <div key={tab.key} onClick={() => setActiveTab(tab.key)}
-            style={{ padding: "10px 18px 12px", cursor: "pointer", fontSize: 13, fontWeight: activeTab === tab.key ? 600 : 400, color: activeTab === tab.key ? "var(--primary)" : "var(--muted)", borderBottom: activeTab === tab.key ? "2px solid var(--primary)" : "2px solid transparent", transition: "all 0.15s" }}>
+          <Box
+            key={tab.key} role="tab" tabIndex={0} aria-selected={activeTab === tab.key}
+            onClick={() => setActiveTab(tab.key)}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveTab(tab.key); } }}
+            sx={{
+              px: 2.25, pt: 1.25, pb: 1.5, cursor: "pointer", fontSize: 13, whiteSpace: "nowrap",
+              fontWeight: activeTab === tab.key ? 600 : 400,
+              color: activeTab === tab.key ? "var(--primary)" : "var(--muted)",
+              borderBottom: activeTab === tab.key ? "2px solid var(--primary)" : "2px solid transparent",
+              transition: "all 0.15s",
+            }}
+          >
             {tab.label}
-          </div>
+          </Box>
         ))}
-      </div>
+      </Box>
 
       {activeTab === "profile" && (
-        <div style={{ display: "grid", gridTemplateColumns: "400px 1fr 300px", gap: 20, alignItems: "start" }}>
-
+        <Box
+          sx={{
+            display: "grid", gap: 2.5, alignItems: "start",
+            gridTemplateColumns: {
+              xs: "minmax(0, 1fr)",
+              md: "minmax(280px, 340px) minmax(0, 1fr)",
+              xl: "minmax(300px, 400px) minmax(0, 1fr) minmax(260px, 300px)",
+            },
+          }}
+        >
           {/* Left */}
-          <div style={{ border: "1px solid var(--border)", borderRadius: 12, padding: "20px 16px", background: "var(--surface)", position: "relative" }}>
-            <div style={{ position: "absolute", top: 12, right: 12, display: "flex", gap: 6 }}>
-              {iconBtn(<BsFlag size={13} />, () => setFlagOpen((p) => !p), flagAnchorRef)}
-              {iconBtn(<MdEdit size={13} />, () => setEditOpen(true))}
-            </div>
-            <div style={{ display: "flex", }}>
-              <div style={{ width: 64, height: 64, borderRadius: "50%", background: avatarColor.bg, color: avatarColor.text, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, fontWeight: 500, marginBottom: 10 }}>
+          <Box sx={{ border: "1px solid var(--border)", borderRadius: 3, p: "20px 16px", bgcolor: "var(--surface)", position: "relative", minWidth: 0 }}>
+            {perms.canManage && (
+              <Stack direction="row" gap={0.75} sx={{ position: "absolute", top: 12, right: 12 }}>
+                <IconButton aria-label="Add Comment" onClick={() => setNoteOpen(true)} sx={iconBtnSx}><BsFlag size={13} /></IconButton>
+                <IconButton aria-label="Edit" onClick={() => setEditOpen(true)} sx={iconBtnSx}><MdEdit size={13} /></IconButton>
+              </Stack>
+            )}
+            <Stack direction="row" alignItems="flex-start" sx={{ pr: perms.canManage ? 9 : 0 }}>
+              <Box sx={{ width: 64, height: 64, borderRadius: "50%", bgcolor: avatarColor.bg, color: avatarColor.text, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, fontWeight: 500, mb: 1.25, flexShrink: 0 }}>
                 {getInitials(teacher.fullName)}
-              </div>
-              <div style={{ marginLeft: 12, marginTop: 10, fontSize: 15, fontWeight: 500, color: "var(--ink)" }}>{teacher.fullName}</div>
-            </div>
-               <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 6,}}>(id: {teacher.uid})</div>
-            <div style={{ fontSize: 13, marginBottom: 4 }}>Phone: <span style={{ color: "var(--primary)", fontWeight: 500 }}>{teacher.phone}</span></div>
-            {teacher.telegram && <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 10 }}>{teacher.telegram}</div>}
-            <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "12px 0" }} />
-            <div style={{ fontSize: 11, color: "var(--muted)", marginBottom: 5, textTransform: "uppercase", letterSpacing: "0.4px" }}>Roles</div>
-            <span style={{ display: "inline-block", fontSize: 12, padding: "4px 12px", borderRadius: 14, background: "#E6F1FB", color: "var(--primary)", border: "1px solid #B5D4F4" }}>{teacher.role}</span>
-            <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 12, marginBottom: 5, textTransform: "uppercase", letterSpacing: "0.4px" }}>Branches</div>
-            <span style={{ display: "inline-block", fontSize: 12, padding: "4px 12px", borderRadius: 14, background: "#E1F5EE", color: "#0F6E56", border: "1px solid #9FE1CB" }}>{teacher.branch}</span>
-           
-          </div>
+              </Box>
+              <Box sx={{ ml: 1.5, mt: 1.25, fontSize: 15, fontWeight: 500, color: "var(--ink)", wordBreak: "break-word" }}>{teacher.fullName}</Box>
+            </Stack>
+            <Box sx={{ fontSize: 12, color: "var(--muted)", mb: 0.75 }}>{`(id: ${teacher.uid})`}</Box>
+            <Box sx={{ fontSize: 13, mb: 0.5 }}>Phone: <Box component="span" sx={{ color: "var(--primary)", fontWeight: 500 }}>{teacher.phone}</Box></Box>
+            {teacher.telegram && <Box sx={{ fontSize: 12, color: "var(--muted)", mb: 1.25 }}>{teacher.telegram}</Box>}
+            <Box component="hr" sx={{ border: "none", borderTop: "1px solid var(--border)", my: 1.5 }} />
+            <Box sx={{ fontSize: 11, color: "var(--muted)", mb: 0.6, textTransform: "uppercase", letterSpacing: "0.4px" }}>Roles</Box>
+            <Box component="span" sx={{ display: "inline-block", fontSize: 12, px: 1.5, py: 0.5, borderRadius: "14px", bgcolor: BADGE_STYLES.blue.bg, color: BADGE_STYLES.blue.color, border: `1px solid ${BADGE_STYLES.blue.border}` }}>{teacher.role}</Box>
+            {teacher.branch && (
+              <>
+                <Box sx={{ fontSize: 11, color: "var(--muted)", mt: 1.5, mb: 0.6, textTransform: "uppercase", letterSpacing: "0.4px" }}>Branches</Box>
+                <Box component="span" sx={{ display: "inline-block", fontSize: 12, px: 1.5, py: 0.5, borderRadius: "14px", bgcolor: BADGE_STYLES.green.bg, color: BADGE_STYLES.green.color, border: `1px solid ${BADGE_STYLES.green.border}` }}>{teacher.branch}</Box>
+              </>
+            )}
+
+            {notes.length > 0 && (
+              <>
+                <Box component="hr" sx={{ border: "none", borderTop: "1px solid var(--border)", my: 1.75 }} />
+                <Box sx={{ fontSize: 11, color: "var(--muted)", mb: 0.75, textTransform: "uppercase", letterSpacing: "0.4px" }}>Comments</Box>
+                <Stack gap={1}>
+                  {notes.map((n) => (
+                    <Box key={n.id} sx={{ borderLeft: "3px solid #60a5fa", pl: 1.25, display: "flex", justifyContent: "space-between", gap: 1 }}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Box sx={{ fontSize: 13, color: "var(--text)", whiteSpace: "pre-line", wordBreak: "break-word" }}>{n.text}</Box>
+                        <Box sx={{ fontSize: 11, color: "var(--muted)" }}>{formatDate(n.at.slice(0, 10))}</Box>
+                      </Box>
+                      {perms.canManage && (
+                        <IconButton size="small" aria-label="Delete" onClick={() => removeNote(n.id)} sx={{ color: "var(--muted)", alignSelf: "flex-start" }}>
+                          <MdDeleteOutline size={16} />
+                        </IconButton>
+                      )}
+                    </Box>
+                  ))}
+                </Stack>
+              </>
+            )}
+          </Box>
 
           {/* Middle */}
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 500, color: "var(--ink)", marginBottom: 12 }}>Groups</div>
+          <Box sx={{ minWidth: 0 }}>
+            <Box sx={{ fontSize: 15, fontWeight: 500, color: "var(--ink)", mb: 1.5 }}>Groups</Box>
             {teacher.groups.length === 0 ? (
-              <div style={{ color: "var(--muted)", fontSize: 13, padding: "24px 0", textAlign: "center" }}>No groups assigned</div>
+              <Box sx={{ color: "var(--muted)", fontSize: 13, py: 3, textAlign: "center" }}>No groups assigned</Box>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 440, overflowY: "auto", paddingRight: 2 }}>
+              <Box sx={{ display: "flex", flexDirection: "column", gap: 1, maxHeight: { md: 440 }, overflowY: "auto", pr: 0.25 }}>
                 {teacher.groups.map((group) => (
                   <GroupCard key={group.id} group={group} isSelected={group.id === activeGroupId} onSelect={() => setSelectedGroupId(group.id === activeGroupId ? null : group.id)} />
                 ))}
-              </div>
+              </Box>
             )}
-          </div>
+          </Box>
 
           {/* Right */}
           {activeGroup && (
-            <StudentsList
-              group={activeGroup}
-              onGoToGroup={() => navigate(`/groups/${activeGroup.id}`)}
-              onNavigateToStudent={(uid) => navigate(`/students/${uid}`)}
-              allFlatStudents={allFlatStudents}
-            />
+            <Box sx={{ minWidth: 0, gridColumn: { md: "1 / -1", xl: "auto" } }}>
+              <StudentsList
+                group={activeGroup}
+                onGoToGroup={() => navigate(`/groups/${activeGroup.id}`)}
+                onNavigateToStudent={(uid) => navigate(`/students/${uid}`)}
+                allFlatStudents={allFlatStudents}
+              />
+            </Box>
           )}
-        </div>
+        </Box>
       )}
 
-      {activeTab === "history" && <HistoryTab teacher={teacher} />}
-      {activeTab === "salary" && <SalaryTab teacher={teacher} />}
+      {activeTab === "history" && <HistoryTab />}
+      {activeTab === "salary" && <SalaryTab />}
 
-      <EditDrawer teacher={teacher} open={editOpen} onClose={() => setEditOpen(false)} />
-      <FlagDropdown open={flagOpen} onClose={() => setFlagOpen(false)} anchorRef={flagAnchorRef} />
-    </div>
+      {perms.canManage && <EditDrawer teacher={teacher} open={editOpen} onClose={() => setEditOpen(false)} />}
+      {perms.canManage && <NoteDialog open={noteOpen} onClose={() => setNoteOpen(false)} onSave={addNote} />}
+    </Box>
   );
 };

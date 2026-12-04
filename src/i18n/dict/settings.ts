@@ -200,7 +200,6 @@ export const SETTINGS: Entry[] = [
   ["Date of the holiday", "Bayram sanasi", "Дата праздника"],
   ["Create at", "Yaratilgan", "Создано"],
   ["Affects to payment", "To'lovga ta'sir qiladi", "Влияет на оплату"],
-  ["Attention! ", "Diqqat!", "Внимание!"],
   ["The issues in the report about students who left the learning center have been fixed.", "O'quv markazini tark etgan o'quvchilar haqidagi hisobotdagi muammolar bartaraf etildi.", "Проблемы в отчёте об учениках, покинувших учебный центр, исправлены."],
   ["Search by name or phone", "Ism yoki telefon bo'yicha qidirish", "Поиск по имени или телефону"],
   ["No comment", "Izoh yo'q", "Без комментария"],

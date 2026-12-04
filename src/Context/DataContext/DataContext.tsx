@@ -1,7 +1,8 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  catalogApi, errorMessage, groupsApi, paymentsApi, phoneDigits, studentsApi, toFlatStudents, toGroup, toTeacher, usersApi,
+  MOCK_DB_CHANGED_EVENT, catalogApi, errorMessage, groupsApi, paymentsApi, phoneDigits, studentsApi, toFlatStudents, toGroup,
+  toTeacher, usersApi,
   type ApiBranch, type ApiCourse, type ApiGroup, type ApiRoom, type ApiStudent, type ApiUser,
 } from "../../api";
 import type { BadgeColor, FlatStudent, Group, Teacher } from "../../types/crm";
@@ -61,16 +62,19 @@ export interface PaymentForm {
 }
 
 interface DataContextValue {
+  /** Foydalanuvchi kirgandan keyingi BIRINCHI yuklanish davomida true (keyingi yangilanishlarda false) */
   loading: boolean;
-  /** Birinchi yuklanishdagi xato (server ishlamayotgan bo'lishi mumkin) */
+  /** Oxirgi yuklanishdagi xato (server ishlamayotgan bo'lishi mumkin); muvaffaqiyatli yangilanishdan keyin null */
   loadError: string | null;
   refresh: () => Promise<void>;
 
+  /** Faqat role === "teacher" bo'lgan xodimlar (CEO/admin/manager/accountant bu ro'yxatda yo'q — `staff` da bor) */
   teachers: Teacher[];
   groups: Group[];
   students: FlatStudent[];
   apiGroups: ApiGroup[];
   apiStudents: ApiStudent[];
+  /** Hamma xodimlar (barcha rollar) */
   staff: ApiUser[];
   courses: ApiCourse[];
   rooms: ApiRoom[];
@@ -103,7 +107,9 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
   const { user } = useAuth();
   const { toast } = useToast();
 
-  const [loading, setLoading] = useState(false);
+  const userId = user?.id;
+  /** Qaysi foydalanuvchi uchun birinchi yuklanish tugagan */
+  const [loadedFor, setLoadedFor] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [apiGroups, setApiGroups] = useState<ApiGroup[]>([]);
   const [apiStudents, setApiStudents] = useState<ApiStudent[]>([]);
@@ -112,7 +118,13 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
   const [rooms, setRooms] = useState<ApiRoom[]>([]);
   const [branches, setBranches] = useState<ApiBranch[]>([]);
 
+  // Har bir refresh() o'z "chiptasi"ni oladi: faqat eng oxirgisining natijasi qo'llanadi. Shunda
+  //  - ketma-ket ikki amaldan keyin eski (kechikkan) javob yangisini bosib ketmaydi,
+  //  - chiqib ketgan foydalanuvchining kechikkan javobi keyingi foydalanuvchiga ko'rinmaydi.
+  const ticket = useRef(0);
+
   const refresh = useCallback(async () => {
+    const mine = ++ticket.current;
     try {
       const [g, s, u, c, r, b] = await Promise.all([
         groupsApi.list(),
@@ -122,6 +134,7 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
         catalogApi.rooms(),
         catalogApi.branches(),
       ]);
+      if (mine !== ticket.current) return;
       setApiGroups(g);
       setApiStudents(s);
       setStaff(u);
@@ -130,25 +143,47 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
       setBranches(b);
       setLoadError(null);
     } catch (e) {
-      setLoadError(errorMessage(e));
+      if (mine === ticket.current) setLoadError(errorMessage(e));
     }
   }, []);
 
-  // Foydalanuvchi kirganda ma'lumotlarni yuklaymiz, chiqqanda tozalaymiz
-  const userId = user?.id;
-  const firstLoad = useRef(true);
+  // Foydalanuvchi kirganda ma'lumotlarni yuklaymiz, chiqqanda tozalaymiz (refresh barqaror — effekt faqat userId o'zgarganda ishlaydi)
   useEffect(() => {
+    ticket.current++; // oldingi foydalanuvchining tugamagan so'rovlarini bekor qiladi
     if (!userId) {
-      setApiGroups([]); setApiStudents([]); setStaff([]); setCourses([]); setRooms([]); setBranches([]);
-      firstLoad.current = true;
+      // Bo'sh bo'lsa mavjud massivni saqlaymiz — keraksiz qayta chizishni oldini oladi
+      const empty = <T,>(prev: T[]): T[] => (prev.length ? [] : prev);
+      setApiGroups(empty); setApiStudents(empty); setStaff(empty); setCourses(empty); setRooms(empty); setBranches(empty);
+      setLoadError(null);
+      setLoadedFor(null);
       return;
     }
-    setLoading(true);
+    let alive = true;
     refresh().finally(() => {
-      setLoading(false);
-      firstLoad.current = false;
+      if (alive) setLoadedFor(userId);
     });
+    return () => {
+      alive = false;
+    };
   }, [userId, refresh]);
+
+  // Demo rejim: boshqa tab bazani o'zgartirsa (storage hodisasi) shu tab ham ma'lumotni yangilaydi.
+  // refresh() faqat o'qiydi (saqlamaydi), shuning uchun hodisa qaytib kelib sikl hosil qilmaydi.
+  useEffect(() => {
+    if (!userId) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onChange = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void refresh(), 150);
+    };
+    window.addEventListener(MOCK_DB_CHANGED_EVENT, onChange);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener(MOCK_DB_CHANGED_EVENT, onChange);
+    };
+  }, [userId, refresh]);
+
+  const loading = !!userId && loadedFor !== userId;
 
   const groups = useMemo(() => apiGroups.map(toGroup), [apiGroups]);
   const teachers = useMemo(
@@ -162,13 +197,13 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
     async (action: () => Promise<unknown>, success?: string): Promise<boolean> => {
       try {
         await action();
-        await refresh();
-        if (success) toast(success, "success");
-        return true;
       } catch (e) {
         toast(errorMessage(e), "error");
         return false;
       }
+      await refresh(); // o'zi xatoni ichida ushlaydi (loadError) — amal baribir muvaffaqiyatli bo'lgan
+      if (success) toast(success, "success");
+      return true;
     },
     [refresh, toast],
   );
@@ -225,35 +260,48 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
     [branchId],
   );
 
-  const value: DataContextValue = {
-    loading,
-    loadError,
-    refresh,
-    teachers, groups, students, apiGroups, apiStudents, staff, courses, rooms, branches,
+  // Amallar faqat o'zlari bog'liq ma'lumot (kurs/xona/filial) o'zgargandagina yangilanadi — har renderda emas
+  const actions = useMemo(
+    () => ({
+      createTeacher: (f: TeacherForm) =>
+        run(async () => {
+          const created = await usersApi.create({ ...teacherPayload(f), role: "teacher" });
+          if (created.temporaryPassword) toast(`Vaqtinchalik parol: ${created.temporaryPassword} (saqlab qo'ying)`, "info");
+        }, "O'qituvchi qo'shildi"),
+      updateTeacher: (id: number, f: Partial<TeacherForm>) => run(() => usersApi.update(id, teacherPayload(f)), "O'qituvchi yangilandi"),
+      deleteTeacher: (id: number) => run(() => usersApi.remove(id), "O'qituvchi o'chirildi"),
 
-    createTeacher: (f) =>
-      run(async () => {
-        const created = await usersApi.create({ ...teacherPayload(f), role: "teacher" });
-        if (created.temporaryPassword) toast(`Vaqtinchalik parol: ${created.temporaryPassword} (saqlab qo'ying)`, "info");
-      }, "O'qituvchi qo'shildi"),
-    updateTeacher: (id, f) => run(() => usersApi.update(id, teacherPayload(f)), "O'qituvchi yangilandi"),
-    deleteTeacher: (id) => run(() => usersApi.remove(id), "O'qituvchi o'chirildi"),
+      createGroup: (f: GroupForm) => run(() => groupsApi.create(groupPayload(f)), "Guruh yaratildi"),
+      updateGroup: (id: number, f: Partial<GroupForm>) => run(() => groupsApi.update(id, groupPayload(f)), "Guruh yangilandi"),
+      deleteGroup: (id: number) => run(() => groupsApi.remove(id), "Guruh o'chirildi"),
+      addStudentToGroup: (groupId: number, studentId: number) =>
+        run(() => groupsApi.addStudent(groupId, studentId), "O'quvchi guruhga qo'shildi"),
+      removeStudentFromGroup: (groupId: number, studentId: number) =>
+        run(() => groupsApi.removeStudent(groupId, studentId), "O'quvchi guruhdan chiqarildi"),
 
-    createGroup: (f) => run(() => groupsApi.create(groupPayload(f)), "Guruh yaratildi"),
-    updateGroup: (id, f) => run(() => groupsApi.update(id, groupPayload(f)), "Guruh yangilandi"),
-    deleteGroup: (id) => run(() => groupsApi.remove(id), "Guruh o'chirildi"),
-    addStudentToGroup: (groupId, studentId) => run(() => groupsApi.addStudent(groupId, studentId), "O'quvchi guruhga qo'shildi"),
-    removeStudentFromGroup: (groupId, studentId) =>
-      run(() => groupsApi.removeStudent(groupId, studentId), "O'quvchi guruhdan chiqarildi"),
+      createStudent: (f: StudentForm) => run(() => studentsApi.create(studentPayload(f)), "O'quvchi qo'shildi"),
+      updateStudent: (id: number, f: Partial<StudentForm>) => run(() => studentsApi.update(id, studentPayload(f)), "O'quvchi yangilandi"),
+      deleteStudents: (ids: number[]) =>
+        ids.length === 0
+          ? Promise.resolve(true)
+          : run(() => (ids.length === 1 ? studentsApi.remove(ids[0]) : studentsApi.bulkDelete(ids)), "O'quvchi o'chirildi"),
 
-    createStudent: (f) => run(() => studentsApi.create(studentPayload(f)), "O'quvchi qo'shildi"),
-    updateStudent: (id, f) => run(() => studentsApi.update(id, studentPayload(f)), "O'quvchi yangilandi"),
-    deleteStudents: (ids) =>
-      run(() => (ids.length === 1 ? studentsApi.remove(ids[0]) : studentsApi.bulkDelete(ids)), "O'quvchi o'chirildi"),
+      addPayment: (f: PaymentForm) => run(() => paymentsApi.create(f), "To'lov qabul qilindi"),
+    }),
+    [run, toast, teacherPayload, groupPayload, studentPayload],
+  );
 
-    addPayment: (f) => run(() => paymentsApi.create(f), "To'lov qabul qilindi"),
-    mutate: run,
-  };
+  // Qiymat faqat ma'lumot haqiqatan o'zgarganda yangi bo'ladi: aks holda har render hamma iste'molchilarni (BranchContext,
+  // sahifalar) qayta chizdirardi va useEffect([data]) bog'langan joylarda keraksiz qayta ishga tushishlar boshlanardi.
+  const value = useMemo<DataContextValue>(
+    () => ({
+      loading, loadError, refresh,
+      teachers, groups, students, apiGroups, apiStudents, staff, courses, rooms, branches,
+      ...actions,
+      mutate: run,
+    }),
+    [loading, loadError, refresh, teachers, groups, students, apiGroups, apiStudents, staff, courses, rooms, branches, actions, run],
+  );
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 };

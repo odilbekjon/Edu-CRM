@@ -11,6 +11,8 @@ export * from "./mappers";
 export const authApi = {
   login: (phone: string, password: string) =>
     http.post<{ token: string; user: ApiUser }>("/auth/login", { phone, password }),
+  /** Serverda refresh tokenni bekor qiladi (best-effort; demo rejimda hech narsa qilmaydi) */
+  logout: () => http.post<{ ok: true }>("/auth/logout"),
   me: () => http.get<{ user: ApiUser }>("/auth/me"),
   updateMe: (data: Partial<Pick<ApiUser, "fullName" | "email" | "telegram" | "dob" | "gender">>) =>
     http.patch<{ user: ApiUser }>("/auth/me", data),

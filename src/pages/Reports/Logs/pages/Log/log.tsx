@@ -1,172 +1,113 @@
-import { useState } from "react";
-import {
-  Box,
-  Typography,
-  Chip,
-  Divider,
-  Avatar,
-  AvatarGroup,
-  Button,
-} from "@mui/material";
-import { FiCircle, FiUser } from "react-icons/fi";
+import { useMemo, useState } from "react";
+import { expensesApi, paymentsApi } from "../../../../../api";
+import { CARD_CLS, PAGE_SIZE, fmt, fmtDate, useLoad } from "../../../../Finance/lib";
+import { EmptyCell, LoadState, PageTitle, Pager } from "../../../../Finance/ui";
+
+type Kind = "payment" | "withdrawal" | "expense";
 
 interface LogItem {
-  id: number;
-  name: string;
+  key: string;
+  kind: Kind;
+  who: string;
   action: string;
-  phone: string;
-  datetime: string;
+  detail: string;
+  date: string;
+  id: number;
 }
 
-const logs: LogItem[] = [
-  { id: 1, name: "Sadbarg Raxmonova", action: "Student attendance indicated", phone: "(94) 469-29-28", datetime: "14.05.2026 13:49" },
-  { id: 2, name: "Sadbarg Raxmonova", action: "Student attendance indicated", phone: "(94) 469-29-28", datetime: "14.05.2026 13:49" },
-  { id: 3, name: "Ugilbeka Abdullaeva", action: "User Authed", phone: "(97) 921-97-09", datetime: "14.05.2026 13:49" },
-  { id: 4, name: "Sadbarg Raxmonova", action: "Student attendance indicated", phone: "(94) 469-29-28", datetime: "14.05.2026 13:49" },
-  { id: 5, name: "Sadbarg Raxmonova", action: "Student attendance indicated", phone: "(94) 469-29-28", datetime: "14.05.2026 13:49" },
-  { id: 6, name: "Sadbarg Raxmonova", action: "Student attendance indicated", phone: "(94) 469-29-28", datetime: "14.05.2026 13:49" },
-  { id: 7, name: "Sadbarg Raxmonova", action: "Student attendance indicated", phone: "(94) 469-29-28", datetime: "14.05.2026 13:49" },
-  { id: 8, name: "Sadbarg Raxmonova", action: "Student attendance indicated", phone: "(94) 469-29-28", datetime: "14.05.2026 13:49" },
-  { id: 9, name: "Sadbarg Raxmonova", action: "Student attendance indicated", phone: "(94) 469-29-28", datetime: "14.05.2026 13:49" },
-  { id: 10, name: "Sadbarg Raxmonova", action: "Student attendance indicated", phone: "(94) 469-29-28", datetime: "14.05.2026 13:49" },
+const KINDS: Array<{ key: Kind | "all"; label: string }> = [
+  { key: "all", label: "All" },
+  { key: "payment", label: "Payment" },
+  { key: "withdrawal", label: "Withdraw" },
+  { key: "expense", label: "Expenses" },
 ];
 
-const avatarUsers = ["OS", "AE", "TJ", "UA", "Mun"];
+const th = "px-4 py-3 text-left text-xs font-semibold text-muted uppercase tracking-wide whitespace-nowrap";
 
-const filterButtons = ["User", "Course", "Group", "Room", "Payment", "Staff", "Rest"];
-
+/** Faoliyat jurnali: to'lovlar, yechib olishlar va xarajatlar asosida (alohida jurnal serveri hali yo'q) */
 export const Log = () => {
-  const [activeFilters, setActiveFilters] = useState<string[]>([]);
+  const [kind, setKind] = useState<Kind | "all">("all");
+  const [page, setPage] = useState(1);
 
-  const toggleFilter = (label: string) => {
-    setActiveFilters((prev) =>
-      prev.includes(label) ? prev.filter((f) => f !== label) : [...prev, label]
-    );
-  };
+  const { data, loading, error, reload } = useLoad(async () => {
+    const [payments, withdrawals, expenses] = await Promise.all([
+      paymentsApi.list(),
+      paymentsApi.withdrawals(),
+      expensesApi.list(),
+    ]);
+    const items: LogItem[] = [
+      ...payments.map((p): LogItem => ({
+        key: `p${p.id}`, kind: "payment", id: p.id, who: p.createdBy?.fullName ?? "—", date: p.date,
+        action: "Payment accepted", detail: `${p.student.fullName} · ${fmt(p.amount)} UZS`,
+      })),
+      ...withdrawals.map((w): LogItem => ({
+        key: `w${w.id}`, kind: "withdrawal", id: w.id, who: w.createdBy?.fullName ?? "—", date: w.date,
+        action: "Student charged", detail: `${w.student.fullName} · ${fmt(w.amount)} UZS`,
+      })),
+      ...expenses.map((e): LogItem => ({
+        key: `e${e.id}`, kind: "expense", id: e.id, who: "—", date: e.date,
+        action: e.kind === "refund" ? "Refund added" : "Expense added", detail: `${e.title} · ${fmt(e.amount)} UZS`,
+      })),
+    ];
+    return items.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  });
+
+  const filtered = useMemo(() => (data ?? []).filter((l) => kind === "all" || l.kind === kind), [data, kind]);
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const curPage = Math.min(page, pages);
+  const rows = filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
 
   return (
-    <Box sx={{ m:5, display: "flex", minHeight: "100%", bgcolor: "transparent" }}>
-      {/* Left: Logs list */}
-      <Box sx={{ flex: 1, p: 3, borderRight: "1px solid var(--border)", bgcolor: "var(--surface)" }}>
-        {/* Header */}
-        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 2 }}>
-          <Typography variant="h5" sx={{ fontWeight: 500, color: "var(--ink)" }}>
-            Logs
-          </Typography>
-          <AvatarGroup
-            max={6}
-            sx={{
-              "& .MuiAvatar-root": {
-                width: 34,
-                height: 34,
-                fontSize: "0.68rem",
-                bgcolor: "var(--border)",
-                color: "var(--text)",
-                border: "2px solid #fff",
-              },
-            }}
-          >
-            {avatarUsers.map((u) => (
-              <Avatar key={u}>{u}</Avatar>
-            ))}
-          </AvatarGroup>
-        </Box>
+    <div className="p-4 sm:p-6">
+      <PageTitle title="Logs" />
 
-        <Divider />
+      <LoadState loading={loading} error={error} onRetry={reload} hasData={!!data} />
 
-        {logs.map((log, index) => (
-          <Box key={log.id}>
-            <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1.5, py: 1.5 }}>
-              {/* Circle icon */}
-              <Box sx={{ mt: 0.4, flexShrink: 0 }}>
-                <FiCircle size={18} color="var(--muted)" />
-              </Box>
+      <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="Filter">
+        {KINDS.map((k) => {
+          const active = kind === k.key;
+          return (
+            <button
+              key={k.key}
+              type="button"
+              aria-pressed={active}
+              onClick={() => { setKind(k.key); setPage(1); }}
+              className={`rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--primary)] ${
+                active ? "border-[color:var(--primary)] bg-[color:var(--primary)] text-white" : "border-line bg-surface text-body hover:bg-surface2"
+              }`}
+            >
+              {k.label}
+            </button>
+          );
+        })}
+      </div>
 
-              {/* Name chip + action */}
-              <Box sx={{ flex: "0 0 200px" }}>
-                <Chip
-                  label={log.name}
-                  size="small"
-                  sx={{
-                    bgcolor: "var(--border)",
-                    color: "var(--text)",
-                    fontSize: "0.75rem",
-                    height: 24,
-                    borderRadius: "4px",
-                    mb: 0.5,
-                  }}
-                />
-                <Typography variant="body2" sx={{ color: "var(--text)", fontSize: "0.8rem" }}>
-                  {log.action}
-                </Typography>
-              </Box>
-
-              {/* User icon + name + phone */}
-              <Box sx={{ flex: 1, display: "flex", alignItems: "center", gap: 0.8 }}>
-                <FiUser size={14} color="var(--muted)" />
-                <Typography
-                  variant="body2"
-                  sx={{ color: "var(--primary)", fontSize: "0.85rem", cursor: "pointer", "&:hover": { textDecoration: "underline" } }}
-                >
-                  {log.name}
-                </Typography>
-                <Typography variant="body2" sx={{ color: "var(--muted)", fontSize: "0.85rem" }}>·</Typography>
-                <Typography
-                  variant="body2"
-                  sx={{ color: "var(--primary)", fontSize: "0.85rem", cursor: "pointer", "&:hover": { textDecoration: "underline" } }}
-                >
-                  {log.phone}
-                </Typography>
-              </Box>
-
-              {/* Date */}
-              <Typography variant="body2" sx={{ color: "var(--text)", fontSize: "0.85rem", flexShrink: 0, whiteSpace: "nowrap" }}>
-                {log.datetime}
-              </Typography>
-            </Box>
-            {index < logs.length - 1 && <Divider />}
-          </Box>
-        ))}
-      </Box>
-
-      {/* Right: Status filter */}
-      <Box sx={{ width: 280, p: 3, bgcolor: "var(--surface)", borderLeft: "1px solid var(--border)" }}>
-        <Typography variant="subtitle1" sx={{ fontWeight: 500, mb: 2, color: "var(--ink)" }}>
-          Status filter
-        </Typography>
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
-          {filterButtons.map((btn) => {
-            const isActive = activeFilters.includes(btn);
-            return (
-              <Button
-                key={btn}
-                variant="outlined"
-                size="small"
-                onClick={() => toggleFilter(btn)}
-                startIcon={<span style={{ fontSize: 10 }}>↑</span>}
-                sx={{
-                  fontSize: "0.8rem",
-                  textTransform: "none",
-                  borderRadius: "20px",
-                  px: 1.5,
-                  py: 0.3,
-                  borderColor: isActive ? "var(--primary)" : "#d0d0d0",
-                  color: isActive ? "var(--primary)" : "#666",
-                  bgcolor: isActive ? "var(--primary-tint)" : "transparent",
-                  minWidth: "unset",
-                  "&:hover": {
-                    borderColor: "var(--primary)",
-                    bgcolor: "var(--primary-tint)",
-                    color: "var(--primary)",
-                  },
-                }}
-              >
-                {btn}
-              </Button>
-            );
-          })}
-        </Box>
-      </Box>
-    </Box>
+      <div className={`${CARD_CLS} overflow-hidden`}>
+        <div className="overflow-x-auto">
+          <table className="min-w-[620px] w-full text-sm">
+            <thead>
+              <tr className="border-b border-line bg-surface2">
+                <th className={th}>Date</th>
+                <th className={th}>Staff</th>
+                <th className={th}>Action</th>
+                <th className={th}>Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((l) => (
+                <tr key={l.key} className="border-b border-line last:border-0 hover:bg-surface2 transition-colors text-body">
+                  <td className="px-4 py-3 whitespace-nowrap">{fmtDate(l.date)}</td>
+                  <td className="px-4 py-3">{l.who}</td>
+                  <td className="px-4 py-3 text-ink font-medium">{l.action}</td>
+                  <td className="px-4 py-3">{l.detail}</td>
+                </tr>
+              ))}
+              {rows.length === 0 && !loading && <EmptyCell cols={4} text="No data to display" />}
+            </tbody>
+          </table>
+        </div>
+        <Pager page={curPage} pageSize={PAGE_SIZE} total={filtered.length} onPage={setPage} noun="records" />
+      </div>
+    </div>
   );
 };

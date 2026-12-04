@@ -1,542 +1,242 @@
-import { useState } from "react";
-import {
-  Button,
-  Checkbox,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  IconButton,
-  MenuItem,
-  Pagination,
-  Select,
-  TextField,
-  Typography,
-} from "@mui/material";
-import {
-  MdDelete,
-  MdEdit,
-  MdEmail,
-  MdRefresh,
-  MdClose,
-  MdCalendarToday,
-  MdArrowBack,
-} from "react-icons/md";
-
-// ─── Types ───────────────────────────────────────────────────────────────────
-interface ArchiveRecord {
-  id: number;
-  name: string;
-  campus: string;
-  balance: number;
-  phone: string;
-  role: string;
-  reason: string;
-  comment: string;
-  archivedBy: string;
-  archivedAt: string;
-}
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Dialog, DialogContent, DialogTitle, IconButton } from "@mui/material";
+import { MdArrowBack, MdClose, MdDelete, MdEdit, MdRefresh } from "react-icons/md";
+import { formatStudentPhone } from "../../../../../api";
+import { useData } from "../../../../../Context/DataContext";
+import { tr } from "../../../../../i18n";
+import { BTN_GHOST, BTN_PRIMARY, CARD_CLS, digitsOnly, fmt, norm } from "../../../../Finance/lib";
+import { EmptyCell, Field, LoadState, Pager, TextInput } from "../../../../Finance/ui";
+import { PreviewNotice } from "../../../common";
+import { useLocalList } from "../../../useLocalList";
 
 interface ArchiveReason {
   id: number;
   name: string;
 }
 
-// ─── Mock data ────────────────────────────────────────────────────────────────
-const MOCK_ARCHIVE: ArchiveRecord[] = Array.from({ length: 35 }, (_, i) => ({
-  id: i + 1,
-  name: [
-    "Mamaraimov Og'abek",
-    "Matiyev Ilyos",
-    "Nazarov Fayzullo",
-    "Tojiyeva Tursunoy To'ra qizi",
-    "Jumayeva Shaxlo",
-    "Abdullayev Sardor",
-    "G'iyomova Nilufar",
-    "Karimov Jasur",
-    "Toshmatov Bobur",
-    "Yusupova Malika",
-  ][i % 10],
-  campus: ["YA IELTS Campus", "YA Grammar Campus"][i % 2],
-  balance: [-399999.92, -1440000, -400000, 1000.38, -538.47, 0, -384.62, 500, -200, 1500][i % 10],
-  phone: ["930752906", "972270051", "881550081", "937093073", "979008387"][i % 5],
-  role: "Student",
-  reason: ["", "Can't handle", "Finished", "", "Finished", "", "Finished"][i % 7],
-  comment: ["", "", "", "Part time ishlaydi ulgurmayapti to'xt atdi", "", "", "cefr topshirgan"][i % 7],
-  archivedBy: ["Ugilbeka Abdullaeva", "Maksuda Abraykulova", "Iskandar Tojiyev"][i % 3],
-  archivedAt: ["20.05.2026 - 17:38", "20.05.2026 - 16:09", "19.05.2026 - 17:33", "19.05.2026 - 16:58"][i % 4],
-}));
-
 const INITIAL_REASONS: ArchiveReason[] = [
-  { id: 793, name: "Moving Away" },
-  { id: 794, name: "Can't Afford" },
-  { id: 795, name: "Not Satisfied" },
-  { id: 796, name: "Can't handle" },
-  { id: 797, name: "Failed an Exam" },
-  { id: 798, name: "Finished" },
-  { id: 830, name: "Changed The Group" },
-  { id: 1575, name: "No contact" },
+  { id: 1, name: "Moving Away" },
+  { id: 2, name: "Can't Afford" },
+  { id: 3, name: "Not Satisfied" },
+  { id: 4, name: "Can't handle" },
+  { id: 5, name: "Failed an Exam" },
+  { id: 6, name: "Finished" },
+  { id: 7, name: "Changed The Group" },
+  { id: 8, name: "No contact" },
 ];
 
 const PAGE_SIZE = 10;
+const th = "px-4 py-3 text-left text-xs font-semibold text-muted uppercase tracking-wide whitespace-nowrap";
 
-// ─── Main Component ───────────────────────────────────────────────────────────
 export const Archive = () => {
+  const { apiStudents, deleteStudents, updateStudent, loading, loadError, refresh } = useData();
   const [view, setView] = useState<"archive" | "reasons">("archive");
-  const [reasons, setReasons] = useState<ArchiveReason[]>(INITIAL_REASONS);
+  const { items: reasons, update: setReasons, nextId } = useLocalList<ArchiveReason>("crm_archive_reasons", INITIAL_REASONS);
 
-  // Archive filters & selection
   const [search, setSearch] = useState("");
-  const [filterRole, setFilterRole] = useState("");
-  const [filterReason, setFilterReason] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [selected, setSelected] = useState<number[]>([]);
   const [page, setPage] = useState(1);
+  const [busyId, setBusyId] = useState<number | null>(null);
 
-  // Reasons modal
-  const [addOpen, setAddOpen] = useState(false);
-  const [newReason, setNewReason] = useState("");
-  const [editId, setEditId] = useState<number | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editOpen, setEditOpen] = useState(false);
+  // Reason dialog (qo'shish/tahrirlash)
+  const [dialog, setDialog] = useState<{ id: number | null } | null>(null);
+  const [reasonName, setReasonName] = useState("");
+  const [reasonError, setReasonError] = useState<string>();
 
-  // ── Filter logic ────────────────────────────────────────────────────────────
-  const filtered = MOCK_ARCHIVE.filter((r) => {
-    const matchSearch =
-      !search ||
-      r.name.toLowerCase().includes(search.toLowerCase()) ||
-      r.phone.includes(search);
-    const matchRole = !filterRole || r.role === filterRole;
-    const matchReason = !filterReason || r.reason === filterReason;
-    return matchSearch && matchRole && matchReason;
-  });
+  useEffect(() => {
+    setPage(1);
+  }, [search]);
 
-  const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
-  const pageData = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  // Arxivlangan o'quvchilar — faol bo'lmagan (active=false) o'quvchilar
+  const archived = useMemo(() => apiStudents.filter((s) => !s.active), [apiStudents]);
+  const filtered = useMemo(() => {
+    const q = norm(search);
+    const qd = digitsOnly(search);
+    if (!q) return archived;
+    return archived.filter((s) => s.fullName.toLowerCase().includes(q) || (qd && s.phone.includes(qd)));
+  }, [archived, search]);
 
-  // ── Selection ───────────────────────────────────────────────────────────────
-  const allSelected = pageData.length > 0 && pageData.every((r) => selected.includes(r.id));
-  const toggleAll = () => {
-    if (allSelected) setSelected((s) => s.filter((id) => !pageData.find((r) => r.id === id)));
-    else setSelected((s) => [...new Set([...s, ...pageData.map((r) => r.id)])]);
-  };
-  const toggleOne = (id: number) =>
-    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const curPage = Math.min(page, pages);
+  const pageData = filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
 
-  // ── Reason CRUD ─────────────────────────────────────────────────────────────
-  const handleAddReason = () => {
-    if (!newReason.trim()) return;
-    setReasons((prev) => [...prev, { id: Date.now(), name: newReason.trim() }]);
-    setNewReason("");
-    setAddOpen(false);
+  const restore = async (id: number) => {
+    setBusyId(id);
+    await updateStudent(id, { active: true });
+    setBusyId(null);
   };
 
-  const handleEditReason = () => {
-    setReasons((prev) => prev.map((r) => (r.id === editId ? { ...r, name: editName } : r)));
-    setEditOpen(false);
+  const remove = async (id: number) => {
+    if (!window.confirm(tr("Bu o'quvchi butunlay o'chiriladi. Davom etasizmi?"))) return;
+    setBusyId(id);
+    await deleteStudents([id]);
+    setBusyId(null);
   };
 
-  const handleDeleteReason = (id: number) =>
+  const openDialog = (r: ArchiveReason | null) => {
+    setDialog({ id: r?.id ?? null });
+    setReasonName(r?.name ?? "");
+    setReasonError(undefined);
+  };
+
+  const submitReason = (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const name = reasonName.trim();
+    if (!name) return setReasonError("Required");
+    if (reasons.some((r) => r.id !== dialog?.id && r.name.toLowerCase() === name.toLowerCase())) return setReasonError("A template with this name already exists");
+    if (dialog?.id != null) setReasons((prev) => prev.map((r) => (r.id === dialog.id ? { ...r, name } : r)));
+    else setReasons((prev) => [...prev, { id: nextId(), name }]);
+    setDialog(null);
+  };
+
+  const deleteReason = (id: number) => {
+    if (!window.confirm(tr("Bu shablonni o'chirasizmi?"))) return;
     setReasons((prev) => prev.filter((r) => r.id !== id));
-
-  // ── Helpers ─────────────────────────────────────────────────────────────────
-  const balanceColor = (b: number) =>
-    b > 0 ? "text-green-600" : b < 0 ? "text-red-500" : "text-muted";
-
-  const inputSx = {
-    "& .MuiOutlinedInput-root": {
-      borderRadius: "6px",
-      fontSize: "0.82rem",
-      height: "38px",
-      backgroundColor: "var(--surface)",
-      "& fieldset": { borderColor: "var(--border)" },
-      "&:hover fieldset": { borderColor: "var(--border-strong)" },
-      "&.Mui-focused fieldset": { borderColor: "var(--primary)" },
-    },
   };
 
-  // ════════════════════════════════════════════════════════════════════════════
-  // VIEW: REASONS FOR ARCHIVING
-  // ════════════════════════════════════════════════════════════════════════════
+  const balanceColor = (b: number) => (b > 0 ? "text-green-600 dark:text-green-400" : b < 0 ? "text-red-500" : "text-muted");
+
+  const reasonDialog = (
+    <Dialog
+      open={!!dialog}
+      onClose={() => setDialog(null)}
+      PaperProps={{ sx: { borderRadius: "12px", m: 2, width: "min(380px, calc(100% - 32px))" } }}
+    >
+      <DialogTitle sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", pb: 1 }}>
+        <span className="text-base font-semibold text-ink">{dialog?.id != null ? "Edit template" : "Add template"}</span>
+        <IconButton onClick={() => setDialog(null)} size="small" aria-label="Close" sx={{ color: "var(--muted)" }}>
+          <MdClose size={18} />
+        </IconButton>
+      </DialogTitle>
+      <DialogContent sx={{ pt: 1, pb: 2.5 }}>
+        <form onSubmit={submitReason} noValidate className="flex flex-col gap-4 pt-1">
+          <Field label="Name" required error={reasonError}>
+            <TextInput value={reasonName} onChange={(v) => { setReasonName(v); setReasonError(undefined); }} invalid={!!reasonError} />
+          </Field>
+          <div className="flex gap-2">
+            <button type="submit" className={BTN_PRIMARY + " !text-sm !py-2 !px-6"}>Submit</button>
+            <button type="button" onClick={() => setDialog(null)} className={BTN_GHOST + " !text-sm !py-2"}>Cancel</button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+
+  // ── VIEW: REASONS FOR ARCHIVING ──
   if (view === "reasons") {
     return (
-      <div className="min-h-screen p-6">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-3">
-            <IconButton
-              onClick={() => setView("archive")}
-              size="small"
-              sx={{ color: "var(--text)" }}
-            >
+      <div className="p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-2">
+            <IconButton onClick={() => setView("archive")} size="small" aria-label="Back" sx={{ color: "var(--text)" }}>
               <MdArrowBack size={20} />
             </IconButton>
-            <Typography variant="h5" sx={{ fontWeight: 600, color: "var(--ink)" }}>
-              Reasons for archiving
-            </Typography>
+            <h1 className="text-xl sm:text-2xl font-semibold text-ink">Reasons for archiving</h1>
           </div>
-          <Button
-            variant="contained"
-            onClick={() => { setNewReason(""); setAddOpen(true); }}
-            sx={{
-              backgroundColor: "var(--primary)",
-              "&:hover": { backgroundColor: "#162c47" },
-              borderRadius: "20px",
-              textTransform: "none",
-              fontWeight: 600,
-              px: 3,
-              boxShadow: "none",
-            }}
-          >
+          <button type="button" onClick={() => openDialog(null)} className={BTN_PRIMARY + " !rounded-full !px-6 !py-2 !text-sm"}>
             Add template
-          </Button>
+          </button>
         </div>
 
-        {/* Table */}
-        <div className="bg-surface rounded-lg shadow-sm max-w-2xl">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-line">
-                <th className="text-left px-6 py-4 text-body font-semibold w-24">id</th>
-                <th className="text-left px-6 py-4 text-body font-semibold">Name</th>
-                <th className="text-left px-6 py-4 text-body font-semibold">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {reasons.map((r) => (
-                <tr key={r.id} className="border-b border-gray-50 hover:bg-surface2 transition-colors">
-                  <td className="px-6 py-4 text-body">{r.id}</td>
-                  <td className="px-6 py-4 text-ink">{r.name}</td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-2">
-                      <IconButton
-                        size="small"
-                        sx={{ color: "var(--muted)" }}
-                        onClick={() => {
-                          setEditId(r.id);
-                          setEditName(r.name);
-                          setEditOpen(true);
-                        }}
-                      >
-                        <MdEdit size={16} />
-                      </IconButton>
-                      <IconButton
-                        size="small"
-                        sx={{ color: "#ef5350" }}
-                        onClick={() => handleDeleteReason(r.id)}
-                      >
-                        <MdDelete size={16} />
-                      </IconButton>
-                    </div>
-                  </td>
+        <PreviewNotice>Templates are saved only in this browser for now (no server yet) and are not attached to archived students.</PreviewNotice>
+
+        <div className={`${CARD_CLS} overflow-hidden max-w-2xl`}>
+          <div className="overflow-x-auto">
+            <table className="min-w-[360px] w-full text-sm">
+              <thead>
+                <tr className="border-b border-line bg-surface2">
+                  <th className={th + " w-20"}>id</th>
+                  <th className={th}>Name</th>
+                  <th className={th + " text-right"}>Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {reasons.map((r) => (
+                  <tr key={r.id} className="border-b border-line last:border-0 hover:bg-surface2 transition-colors text-body">
+                    <td className="px-4 py-3 text-muted">{r.id}</td>
+                    <td className="px-4 py-3 text-ink">{r.name}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1">
+                        <IconButton size="small" aria-label="Edit" title="Edit" sx={{ color: "var(--muted)" }} onClick={() => openDialog(r)}>
+                          <MdEdit size={16} />
+                        </IconButton>
+                        <IconButton size="small" aria-label="Delete" title="Delete" sx={{ color: "#ef5350" }} onClick={() => deleteReason(r.id)}>
+                          <MdDelete size={16} />
+                        </IconButton>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {reasons.length === 0 && <EmptyCell cols={3} text="No Data" />}
+              </tbody>
+            </table>
+          </div>
         </div>
-
-        {/* Add Modal — right side */}
-        <Dialog
-          open={addOpen}
-          onClose={() => setAddOpen(false)}
-          PaperProps={{
-            sx: {
-              borderRadius: "12px",
-              minWidth: "320px",
-              boxShadow: "0 20px 60px rgba(0,0,0,0.15)",
-            },
-          }}
-          sx={{
-            "& .MuiDialog-container": {
-              justifyContent: "flex-end",
-              alignItems: "flex-start",
-              paddingTop: "80px",
-              paddingRight: "40px",
-            },
-          }}
-        >
-          <DialogTitle sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", pb: 1 }}>
-            <Typography sx={{ fontWeight: 600, fontSize: "1rem", color: "var(--ink)" }}>
-              Add template
-            </Typography>
-            <IconButton onClick={() => setAddOpen(false)} size="small" sx={{ color: "var(--muted)" }}>
-              <MdClose size={18} />
-            </IconButton>
-          </DialogTitle>
-          <DialogContent sx={{ pt: 1, pb: 2 }}>
-            <Typography variant="body2" sx={{ mb: 1, color: "var(--text)", fontWeight: 500 }}>
-              Name
-            </Typography>
-            <TextField
-              fullWidth
-              size="small"
-              value={newReason}
-              onChange={(e) => setNewReason(e.target.value)}
-              sx={{ ...inputSx, mb: 2 }}
-              onKeyDown={(e) => e.key === "Enter" && handleAddReason()}
-            />
-            <Button
-              variant="contained"
-              onClick={handleAddReason}
-              disabled={!newReason.trim()}
-              sx={{
-                backgroundColor: "var(--primary)",
-                "&:hover": { backgroundColor: "#0288d1" },
-                "&.Mui-disabled": { backgroundColor: "#bae6fd", color: "#fff" },
-                textTransform: "none",
-                fontWeight: 600,
-                borderRadius: "6px",
-                boxShadow: "none",
-                px: 3,
-              }}
-            >
-              Submit
-            </Button>
-          </DialogContent>
-        </Dialog>
-
-        {/* Edit Modal */}
-        <Dialog
-          open={editOpen}
-          onClose={() => setEditOpen(false)}
-          PaperProps={{
-            sx: { borderRadius: "12px", minWidth: "320px", boxShadow: "0 20px 60px rgba(0,0,0,0.15)" },
-          }}
-          sx={{
-            "& .MuiDialog-container": {
-              justifyContent: "flex-end",
-              alignItems: "flex-start",
-              paddingTop: "80px",
-              paddingRight: "40px",
-            },
-          }}
-        >
-          <DialogTitle sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", pb: 1 }}>
-            <Typography sx={{ fontWeight: 600, fontSize: "1rem", color: "var(--ink)" }}>
-              Edit template
-            </Typography>
-            <IconButton onClick={() => setEditOpen(false)} size="small" sx={{ color: "var(--muted)" }}>
-              <MdClose size={18} />
-            </IconButton>
-          </DialogTitle>
-          <DialogContent sx={{ pt: 1, pb: 2 }}>
-            <Typography variant="body2" sx={{ mb: 1, color: "var(--text)", fontWeight: 500 }}>
-              Name
-            </Typography>
-            <TextField
-              fullWidth
-              size="small"
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              sx={{ ...inputSx, mb: 2 }}
-            />
-            <Button
-              variant="contained"
-              onClick={handleEditReason}
-              sx={{
-                backgroundColor: "var(--primary)",
-                "&:hover": { backgroundColor: "#0288d1" },
-                textTransform: "none",
-                fontWeight: 600,
-                borderRadius: "6px",
-                boxShadow: "none",
-                px: 3,
-              }}
-            >
-              Save
-            </Button>
-          </DialogContent>
-        </Dialog>
+        {reasonDialog}
       </div>
     );
   }
 
-  // ════════════════════════════════════════════════════════════════════════════
-  // VIEW: ARCHIVE
-  // ════════════════════════════════════════════════════════════════════════════
+  // ── VIEW: ARCHIVE ──
   return (
-    <div className="min-h-screen p-6">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-5">
-        <div className="flex items-center gap-3">
-          <Typography variant="h5" sx={{ fontWeight: 700, color: "var(--ink)" }}>
-            Archive
-          </Typography>
-          <Typography variant="body2" sx={{ color: "var(--muted)" }}>
-            Quantity — {filtered.length}
-          </Typography>
-        </div>
-        <Button
-          variant="outlined"
-          onClick={() => setView("reasons")}
-          sx={{
-            borderColor: "var(--border)",
-            color: "var(--text)",
-            textTransform: "none",
-            borderRadius: "6px",
-            fontWeight: 500,
-            fontSize: "0.85rem",
-            "&:hover": { borderColor: "var(--muted)", backgroundColor: "var(--surface-2)" },
-          }}
-        >
+    <div className="p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h1 className="text-xl sm:text-2xl font-semibold text-ink">Archive</h1>
+        <button type="button" onClick={() => setView("reasons")} className={BTN_GHOST + " !text-sm !py-2"}>
           Reasons for archiving
-        </Button>
+        </button>
       </div>
 
-      {/* Filters */}
-      <div className="flex items-center gap-2 mb-4 flex-wrap">
-        <TextField
-          placeholder="Name or Phone"
-          size="small"
-          value={search}
-          onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-          sx={{ ...inputSx, width: 160 }}
-        />
+      <LoadState loading={loading} error={loadError} onRetry={() => void refresh()} hasData={apiStudents.length > 0} />
 
-        <Select
-          displayEmpty
-          size="small"
-          value={filterRole}
-          onChange={(e) => { setFilterRole(e.target.value); setPage(1); }}
-          sx={{ ...inputSx["& .MuiOutlinedInput-root"], width: 160, height: 38, fontSize: "0.82rem", borderRadius: "6px", backgroundColor: "var(--surface)", "& fieldset": { borderColor: "var(--border)" } }}
-        >
-          <MenuItem value=""><em style={{ color: "var(--muted)", fontStyle: "normal" }}>Filter by role</em></MenuItem>
-          <MenuItem value="Student">Student</MenuItem>
-          <MenuItem value="Teacher">Teacher</MenuItem>
-        </Select>
-
-        <Select
-          displayEmpty
-          size="small"
-          value={filterReason}
-          onChange={(e) => { setFilterReason(e.target.value); setPage(1); }}
-          sx={{ width: 180, height: 38, fontSize: "0.82rem", borderRadius: "6px", backgroundColor: "var(--surface)", "& fieldset": { borderColor: "var(--border)" } }}
-        >
-          <MenuItem value=""><em style={{ color: "var(--muted)", fontStyle: "normal" }}>Filter by reason</em></MenuItem>
-          {reasons.map((r) => (
-            <MenuItem key={r.id} value={r.name}>{r.name}</MenuItem>
-          ))}
-        </Select>
-
-        <TextField
-          size="small"
-          type="date"
-          value={startDate}
-          onChange={(e) => setStartDate(e.target.value)}
-          InputProps={{ startAdornment: <MdCalendarToday size={14} className="mr-1 text-muted" /> }}
-          inputProps={{ placeholder: "Start date" }}
-          sx={{ ...inputSx, width: 160 }}
-        />
-
-        <TextField
-          size="small"
-          type="date"
-          value={endDate}
-          onChange={(e) => setEndDate(e.target.value)}
-          InputProps={{ startAdornment: <MdCalendarToday size={14} className="mr-1 text-muted" /> }}
-          sx={{ ...inputSx, width: 160 }}
-        />
-
-        <div className="flex items-center gap-3 ml-2">
-          <button className="flex items-center gap-1 text-red-500 hover:text-red-600 text-sm font-medium transition-colors">
-            <MdDelete size={18} /> Delete
-          </button>
-          <button className="flex items-center gap-1 text-green-600 hover:text-green-700 text-sm font-medium transition-colors">
-            <MdRefresh size={18} /> Reestablish
-          </button>
-          <button className="flex items-center gap-1 text-muted hover:text-body transition-colors">
-            <MdEmail size={18} />
-          </button>
+      <div className={`${CARD_CLS} px-5 py-4 mb-4`}>
+        <div className="max-w-sm">
+          <Field label="Search">
+            <TextInput value={search} onChange={setSearch} placeholder="Search by name or phone" />
+          </Field>
         </div>
       </div>
 
-      {/* Table */}
-      <div className="bg-surface rounded-lg shadow-sm overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-line">
-              <th className="px-4 py-4 w-10">
-                <Checkbox
-                  size="small"
-                  checked={allSelected}
-                  onChange={toggleAll}
-                  sx={{ color: "var(--border-strong)", "&.Mui-checked": { color: "var(--primary)" } }}
-                />
-              </th>
-              {["Name", "Phone", "Roles", "Reasons for removal", "Comment", "Archived", "Actions"].map((h) => (
-                <th key={h} className="text-left px-4 py-4 text-body font-semibold text-sm">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {pageData.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="text-center py-12 text-muted">
-                  No Data
-                </td>
+      <div className={`${CARD_CLS} overflow-hidden`}>
+        <div className="overflow-x-auto">
+          <table className="min-w-[640px] w-full text-sm">
+            <thead>
+              <tr className="border-b border-line bg-surface2">
+                <th className={th + " w-10"}>#</th>
+                <th className={th}>Name</th>
+                <th className={th}>Branch</th>
+                <th className={th}>Balance</th>
+                <th className={th}>Phone</th>
+                <th className={th + " text-right"}>Actions</th>
               </tr>
-            ) : (
-              pageData.map((r) => (
-                <tr key={r.id} className="border-b border-gray-50 hover:bg-surface2 transition-colors">
-                  <td className="px-4 py-3">
-                    <Checkbox
-                      size="small"
-                      checked={selected.includes(r.id)}
-                      onChange={() => toggleOne(r.id)}
-                      sx={{ color: "var(--border-strong)", "&.Mui-checked": { color: "var(--primary)" } }}
-                    />
+            </thead>
+            <tbody>
+              {pageData.map((s, i) => (
+                <tr key={s.id} className="border-b border-line last:border-0 hover:bg-surface2 transition-colors text-body">
+                  <td className="px-4 py-3 text-muted text-xs">{(curPage - 1) * PAGE_SIZE + i + 1}</td>
+                  <td className="px-4 py-3 font-medium text-ink">
+                    <Link to={`/students/${s.id}`} className="hover:text-[color:var(--primary)] hover:underline">{s.fullName}</Link>
                   </td>
+                  <td className="px-4 py-3">{s.branch?.name ?? "—"}</td>
+                  <td className={`px-4 py-3 whitespace-nowrap font-semibold ${balanceColor(s.balance)}`}>{fmt(s.balance)} UZS</td>
+                  <td className="px-4 py-3 whitespace-nowrap">{formatStudentPhone(s.phone)}</td>
                   <td className="px-4 py-3">
-                    <div className="font-medium text-blue-500 cursor-pointer hover:underline text-sm">
-                      {r.name}
+                    <div className="flex items-center justify-end gap-1">
+                      <IconButton size="small" aria-label="Restore" title="Restore" disabled={busyId === s.id} sx={{ color: "var(--primary)" }} onClick={() => restore(s.id)}>
+                        <MdRefresh size={18} />
+                      </IconButton>
+                      <IconButton size="small" aria-label="Delete" title="Delete" disabled={busyId === s.id} sx={{ color: "#ef5350" }} onClick={() => remove(s.id)}>
+                        <MdDelete size={18} />
+                      </IconButton>
                     </div>
-                    <div className="text-xs text-muted mt-0.5">{r.campus}</div>
-                    <div className={`text-xs mt-0.5 font-medium ${balanceColor(r.balance)}`}>
-                      Balance: {r.balance.toLocaleString()}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-body">{r.phone}</td>
-                  <td className="px-4 py-3 text-body">{r.role}</td>
-                  <td className="px-4 py-3 text-muted text-sm">{r.reason}</td>
-                  <td className="px-4 py-3 text-muted text-sm max-w-[180px]">{r.comment}</td>
-                  <td className="px-4 py-3">
-                    <div className="text-body text-sm">{r.archivedBy}</div>
-                    <div className="text-muted text-xs">{r.archivedAt}</div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <IconButton size="small" sx={{ color: "#4ade80" }}>
-                      <MdRefresh size={18} />
-                    </IconButton>
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="flex justify-center py-4 border-t border-line">
-            <Pagination
-              count={totalPages}
-              page={page}
-              onChange={(_, v) => setPage(v)}
-              size="small"
-              sx={{
-                "& .MuiPaginationItem-root": {
-                  color: "var(--muted)",
-                  borderRadius: "6px",
-                },
-                "& .Mui-selected": {
-                  backgroundColor: "var(--primary) !important",
-                  color: "#fff !important",
-                },
-              }}
-            />
-          </div>
-        )}
+              ))}
+              {pageData.length === 0 && !loading && <EmptyCell cols={6} text="No Data" />}
+            </tbody>
+          </table>
+        </div>
+        <Pager page={curPage} pageSize={PAGE_SIZE} total={filtered.length} onPage={setPage} noun="students" />
       </div>
     </div>
   );

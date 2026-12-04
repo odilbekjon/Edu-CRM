@@ -1,212 +1,143 @@
 import { useState } from "react";
-import {
-  Box,
-  Typography,
-  Button,
-  Drawer,
-  TextField,
-  IconButton,
-  Divider,
-  Paper,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  MenuItem,
-} from "@mui/material";
-import { MdClose, MdOutlineEdit, MdDeleteOutline } from "react-icons/md";
-import { catalogApi } from "../../../../../api";
+import { FiEdit2, FiPlus, FiTrash2 } from "react-icons/fi";
+import { catalogApi, type ApiRoom } from "../../../../../api";
+import { RightDrawer } from "../../../../../components/RightDrawer";
 import { useData } from "../../../../../Context/DataContext";
-
-interface Room {
-  id: number;
-  name: string;
-  capacity: number | null;
-}
+import { useAuth } from "../../../../../Context/AuthContext";
+import { tr } from "../../../../../i18n";
+import { BTN_GHOST, BTN_PRIMARY, CARD_CLS } from "../../../../Finance/lib";
+import { EmptyCell, Field, LoadState, SelectInput, TextInput } from "../../../../Finance/ui";
 
 interface FormState {
   name: string;
   capacity: string;
+  branchId: string;
 }
 
-const defaultForm: FormState = { name: "", capacity: "" };
+const defaultForm: FormState = { name: "", capacity: "", branchId: "" };
+const th = "px-4 py-3 text-left text-xs font-semibold text-muted uppercase tracking-wide whitespace-nowrap";
 
 export const Rooms = () => {
-  const { rooms: apiRooms, branches, mutate } = useData();
-  const rooms: Room[] = apiRooms.map((r) => ({ id: r.id, name: r.name, capacity: r.capacity }));
-  const [branchId, setBranchId] = useState<string>("");
+  const { rooms, branches, mutate, loading, loadError, refresh } = useData();
+  const { user } = useAuth();
+  const canDelete = user?.role === "ceo" || user?.role === "admin"; // serverda ham shunday
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [editingRoom, setEditingRoom] = useState<Room | null>(null);
+  const [editingRoom, setEditingRoom] = useState<ApiRoom | null>(null);
   const [form, setForm] = useState<FormState>(defaultForm);
+  const [errors, setErrors] = useState<{ name?: string; capacity?: string }>({});
+  const [saving, setSaving] = useState(false);
+
+  const set = <K extends keyof FormState>(k: K, v: FormState[K]) => {
+    setForm((p) => ({ ...p, [k]: v }));
+    if (k === "name" || k === "capacity") setErrors((e) => ({ ...e, [k]: undefined }));
+  };
 
   const openAddDrawer = () => {
     setEditingRoom(null);
     setForm(defaultForm);
-    setBranchId("");
+    setErrors({});
     setDrawerOpen(true);
   };
 
-  const openEditDrawer = (room: Room) => {
+  const openEditDrawer = (room: ApiRoom) => {
     setEditingRoom(room);
-    setForm({ name: room.name, capacity: room.capacity !== null ? String(room.capacity) : "" });
-    setBranchId(String(apiRooms.find((r) => r.id === room.id)?.branchId ?? ""));
+    setForm({ name: room.name, capacity: String(room.capacity), branchId: room.branchId ? String(room.branchId) : "" });
+    setErrors({});
     setDrawerOpen(true);
   };
 
-  const handleDelete = async (id: number) => {
-    if (!window.confirm("Bu xonani o'chirasizmi?")) return;
-    await mutate(() => catalogApi.removeRoom(id), "Xona o'chirildi");
+  const handleDelete = async (room: ApiRoom) => {
+    if (!window.confirm(tr("Bu xonani o'chirasizmi?"))) return;
+    await mutate(() => catalogApi.removeRoom(room.id), "Xona o'chirildi");
   };
 
-  const handleSubmit = async () => {
-    if (!form.name.trim()) return;
-    const payload = {
-      name: form.name.trim(),
-      capacity: form.capacity.trim() ? parseInt(form.capacity) : 20,
-      ...(branchId && { branchId: Number(branchId) }),
-    };
+  const handleSubmit = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const next: typeof errors = {};
+    const name = form.name.trim();
+    if (!name) next.name = "Required";
+    else if (rooms.some((r) => r.id !== editingRoom?.id && r.name.toLowerCase() === name.toLowerCase())) next.name = "A room with this name already exists";
+    const cap = form.capacity.trim() === "" ? 20 : Number(form.capacity);
+    if (!Number.isInteger(cap) || cap < 1) next.capacity = "Enter a whole number, at least 1";
+    setErrors(next);
+    if (Object.keys(next).length) return;
+
+    const payload = { name, capacity: cap, branchId: form.branchId ? Number(form.branchId) : null };
+    setSaving(true);
     const ok = editingRoom
       ? await mutate(() => catalogApi.updateRoom(editingRoom.id, payload), "Xona yangilandi")
       : await mutate(() => catalogApi.createRoom(payload), "Xona qo'shildi");
-    if (ok) {
-      setForm(defaultForm);
-      setDrawerOpen(false);
-    }
+    setSaving(false);
+    if (ok) setDrawerOpen(false);
   };
 
   return (
-    <Box sx={{ p: 3, bgcolor: "transparent", minHeight: "100%" }}>
-      {/* Header */}
-      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 3 }}>
-        <Typography variant="h5" fontWeight={400}>
-          Rooms
-        </Typography>
-        <Button
-          variant="contained"
-          onClick={openAddDrawer}
-          sx={{
-            bgcolor: "var(--primary)",
-            borderRadius: 5,
-            px: 3,
-            fontWeight: 700,
-            fontSize: 13,
-            letterSpacing: 1,
-            "&:hover": { bgcolor: "var(--primary)" },
-          }}
-        >
-          ADD NEW
-        </Button>
-      </Box>
+    <div className="p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <h1 className="text-xl sm:text-2xl font-normal text-ink">Rooms</h1>
+        <button type="button" onClick={openAddDrawer} className={BTN_PRIMARY + " !rounded-full !px-6 !py-2 !text-[13px] uppercase tracking-wider"}>
+          <FiPlus size={15} /> <span>Add New</span>
+        </button>
+      </div>
 
-      {/* Table */}
-      <TableContainer component={Paper} elevation={0} variant="outlined" sx={{ borderRadius: 2 }}>
-        <Table>
-          <TableHead>
-            <TableRow sx={{ bgcolor: "var(--surface-2)" }}>
-              <TableCell sx={{ fontWeight: 600, fontSize: 13, color: "var(--text)", width: "20%" }}>id</TableCell>
-              <TableCell sx={{ fontWeight: 600, fontSize: 13, color: "var(--text)", width: "40%" }}>Name</TableCell>
-              <TableCell sx={{ fontWeight: 600, fontSize: 13, color: "var(--text)", width: "25%" }}>Room capacity</TableCell>
-              <TableCell align="right" sx={{ fontWeight: 600, fontSize: 13, color: "var(--text)", width: "15%" }}>Actions</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {rooms.map((room) => (
-              <TableRow key={room.id} sx={{ "&:hover": { bgcolor: "var(--surface-2)" } }}>
-                <TableCell sx={{ fontSize: 13, color: "var(--text)" }}>{room.id}</TableCell>
-                <TableCell sx={{ fontSize: 14 }}>{room.name}</TableCell>
-                <TableCell sx={{ fontSize: 13, color: "var(--text)" }}>
-                  {room.capacity !== null ? room.capacity : ""}
-                </TableCell>
-                <TableCell align="right">
-                  <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 0.5 }}>
-                    <IconButton size="small" onClick={() => openEditDrawer(room)} sx={{ color: "var(--text)" }}>
-                      <MdOutlineEdit size={18} />
-                    </IconButton>
-                    <IconButton size="small" onClick={() => handleDelete(room.id)} sx={{ color: "#e53935" }}>
-                      <MdDeleteOutline size={18} />
-                    </IconButton>
-                  </Box>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
+      <LoadState loading={loading} error={loadError} onRetry={() => void refresh()} hasData={rooms.length > 0} />
 
-      {/* Drawer */}
-      <Drawer
-        anchor="right"
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        PaperProps={{ sx: { width: 380, p: 0 } }}
-      >
-        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", px: 3, py: 2.5 }}>
-          <Typography fontWeight={600} fontSize={17}>
-            {editingRoom ? "Edit room" : "Add new room"}
-          </Typography>
-          <IconButton size="small" onClick={() => setDrawerOpen(false)}>
-            <MdClose size={20} />
-          </IconButton>
-        </Box>
-        <Divider />
+      <div className={`${CARD_CLS} overflow-hidden`}>
+        <div className="overflow-x-auto">
+          <table className="min-w-[520px] w-full text-sm">
+            <thead>
+              <tr className="border-b border-line bg-surface2">
+                <th className={th + " w-20"}>id</th>
+                <th className={th}>Name</th>
+                <th className={th}>Branch</th>
+                <th className={th}>Room capacity</th>
+                <th className={th + " text-right"}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rooms.map((room) => (
+                <tr key={room.id} className="border-b border-line last:border-0 hover:bg-surface2 transition-colors text-body">
+                  <td className="px-4 py-3 text-muted">{room.id}</td>
+                  <td className="px-4 py-3 text-ink font-medium">{room.name}</td>
+                  <td className="px-4 py-3">{room.branch?.name ?? "—"}</td>
+                  <td className="px-4 py-3">{room.capacity}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex justify-end gap-1">
+                      <button type="button" title="Edit" aria-label="Edit" onClick={() => openEditDrawer(room)} className="p-2 rounded text-body hover:bg-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--primary)]">
+                        <FiEdit2 size={17} />
+                      </button>
+                      {canDelete && (
+                        <button type="button" title="Delete" aria-label="Delete" onClick={() => handleDelete(room)} className="p-2 rounded text-red-500 hover:bg-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400">
+                          <FiTrash2 size={17} />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {rooms.length === 0 && !loading && <EmptyCell cols={5} text="No Data" />}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
-        <Box sx={{ px: 3, py: 3 }}>
-          <Box mb={2.5}>
-            <Typography fontSize={13} mb={0.8}>Name</Typography>
-            <TextField
-              fullWidth
-              size="small"
-              value={form.name}
-              onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-              sx={{ "& .MuiOutlinedInput-root": { bgcolor: "var(--surface)" } }}
-            />
-          </Box>
-
-          <Box mb={2.5}>
-            <Typography fontSize={13} mb={0.8}>Branch</Typography>
-            <TextField
-              select fullWidth size="small" value={branchId}
-              onChange={(e) => setBranchId(e.target.value)}
-              SelectProps={{ displayEmpty: true }}
-              sx={{ "& .MuiOutlinedInput-root": { bgcolor: "var(--surface)" } }}
-            >
-              <MenuItem value=""><em>No branch</em></MenuItem>
-              {branches.map((b) => <MenuItem key={b.id} value={String(b.id)}>{b.name}</MenuItem>)}
-            </TextField>
-          </Box>
-
-          <Box mb={3}>
-            <Typography fontSize={13} mb={0.8}>Room capacity</Typography>
-            <TextField
-              fullWidth
-              size="small"
-              type="number"
-              value={form.capacity}
-              onChange={(e) => setForm((p) => ({ ...p, capacity: e.target.value }))}
-              inputProps={{ min: 0 }}
-              sx={{ "& .MuiOutlinedInput-root": { bgcolor: "var(--surface)" } }}
-            />
-          </Box>
-
-          <Button
-            variant="contained"
-            onClick={handleSubmit}
-            sx={{
-              bgcolor: "#5b7fa6",
-              borderRadius: 5,
-              px: 3,
-              textTransform: "none",
-              fontWeight: 600,
-              fontSize: 15,
-              "&:hover": { bgcolor: "#4a6d92" },
-            }}
-          >
-            Submit
-          </Button>
-        </Box>
-      </Drawer>
-    </Box>
+      <RightDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} title={editingRoom ? "Edit room" : "Add new room"} width={380}>
+        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+          <Field label="Name" required error={errors.name}>
+            <TextInput value={form.name} onChange={(v) => set("name", v)} invalid={!!errors.name} />
+          </Field>
+          <Field label="Branch">
+            <SelectInput value={form.branchId} onChange={(v) => set("branchId", v)} options={branches.map((b) => ({ value: String(b.id), label: b.name }))} placeholder="No branch" />
+          </Field>
+          <Field label="Room capacity" error={errors.capacity}>
+            <TextInput type="number" min="1" value={form.capacity} onChange={(v) => set("capacity", v)} placeholder="20" invalid={!!errors.capacity} />
+          </Field>
+          <div className="flex gap-2 pt-1">
+            <button type="submit" disabled={saving} className={BTN_PRIMARY + " !rounded-full !px-8 !py-2.5 !text-sm"}>Submit</button>
+            <button type="button" onClick={() => setDrawerOpen(false)} className={BTN_GHOST + " !rounded-full !py-2.5 !text-sm"}>Cancel</button>
+          </div>
+        </form>
+      </RightDrawer>
+    </div>
   );
 };

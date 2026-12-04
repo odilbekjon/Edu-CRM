@@ -1,365 +1,106 @@
-import { useState } from "react";
-import {
-  Button,
-  Checkbox,
-  MenuItem,
-  Pagination,
-  Select,
-  TextField,
-  Typography,
-} from "@mui/material";
-import { MdCalendarToday, MdRefresh, MdTune, MdViewColumn } from "react-icons/md";
-
-// ─── Types ────────────────────────────────────────────────────────────────────
-interface StudentRecord {
-  id: number;
-  name: string;
-  phone: string;
-  course: string;
-  group: string;
-  teacher: string;
-  status: string;
-  reason: string;
-  comment: string;
-  staff: string;
-  staffTime: string;
-}
-
-// ─── Mock data ────────────────────────────────────────────────────────────────
-const COURSES = ["IELTS", "Speaking Course", "Grammar", "General English"];
-const GROUPS = ["CRAM", "Cobandence", "Learning Legends", "Sunrise", "Moonlight"];
-const TEACHERS = ["Pardayev Jahongir", "Toshmirza Jumaev", "Nilufar Karimova", "Bobur Toshmatov"];
-const STAFF_LIST = ["Ugilbeka Abdullaeva", "Maksuda Abraykulova", "Iskandar Tojiyev"];
-const REASONS = ["Sababsiz", "Can't handle", "Changed The Group", "Finished", "Moving Away", "No contact"];
-const STATUSES = ["Active", "Inactive", "Pending"];
-
-const MOCK_DATA: StudentRecord[] = Array.from({ length: 97 }, (_, i) => ({
-  id: i + 1,
-  name: [
-    "Mamaraimov Og'abek",
-    "Matiyev Ilyos",
-    "Nazarov Fayzullo",
-    "To'ramurodov Ramazon",
-    "Jumayeva Shaxlo",
-    "Abdullayev Sardor",
-    "G'iyomova Nilufar",
-    "Karimov Jasur",
-    "Toshmatova Malika",
-    "Yusupov Bekzod",
-  ][i % 10],
-  phone: [
-    "93 075 29 06",
-    "97 227 00 51",
-    "88 155 00 81",
-    "97 808 10 79",
-    "97 900 83 87",
-    "88 008 88 25",
-    "97 851 22 79",
-    "90 123 45 67",
-    "91 234 56 78",
-    "93 456 78 90",
-  ][i % 10],
-  course: COURSES[i % COURSES.length],
-  group: GROUPS[i % GROUPS.length],
-  teacher: TEACHERS[i % TEACHERS.length],
-  status: STATUSES[i % STATUSES.length],
-  reason: REASONS[i % REASONS.length],
-  comment: i % 4 === 0 ? "No comment" : i % 4 === 1 ? "Part time ishlaydi" : "No comment",
-  staff: STAFF_LIST[i % STAFF_LIST.length],
-  staffTime: ["17:38 / 20.05.2026", "16:12 / 20.05.2026", "17:37 / 20.05.2026", "15:00 / 19.05.2026"][i % 4],
-}));
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { formatStudentPhone } from "../../../../../api";
+import { useData } from "../../../../../Context/DataContext";
+import { BTN_GHOST, CARD_CLS, digitsOnly, fmt, fmtDate, norm } from "../../../../Finance/lib";
+import { EmptyCell, Field, LoadState, Notice, Pager, SelectInput, TextInput } from "../../../../Finance/ui";
+import { collectLeftStudents } from "./leftStudents";
 
 const PAGE_SIZE = 10;
+const th = "px-4 py-3 text-left text-xs font-semibold text-muted uppercase tracking-wide whitespace-nowrap";
 
-const selectSx = {
-  height: 38,
-  fontSize: "0.82rem",
-  borderRadius: "6px",
-  backgroundColor: "var(--surface)",
-  "& fieldset": { borderColor: "var(--border)" },
-  "&:hover fieldset": { borderColor: "var(--border-strong)" },
-  "&.Mui-focused fieldset": { borderColor: "var(--primary)" },
-};
-
-const inputSx = {
-  "& .MuiOutlinedInput-root": {
-    borderRadius: "6px",
-    fontSize: "0.82rem",
-    height: 38,
-    backgroundColor: "var(--surface)",
-    "& fieldset": { borderColor: "var(--border)" },
-    "&:hover fieldset": { borderColor: "var(--border-strong)" },
-    "&.Mui-focused fieldset": { borderColor: "var(--primary)" },
-  },
-};
-
-// ─── Component ────────────────────────────────────────────────────────────────
 export const StudentLeft = () => {
-  const [tab, setTab] = useState<"new" | "old">("new");
-  const [page, setPage] = useState(1);
+  const { apiGroups, loading, loadError, refresh } = useData();
+  const all = useMemo(() => collectLeftStudents(apiGroups), [apiGroups]);
 
-  // Filters
-  const [startDate, setStartDate] = useState("01.05.2026");
-  const [endDate, setEndDate] = useState("20.05.2026");
   const [search, setSearch] = useState("");
   const [course, setCourse] = useState("");
   const [group, setGroup] = useState("");
   const [teacher, setTeacher] = useState("");
-  const [staff, setStaff] = useState("");
-  const [reasonFilter, setReasonFilter] = useState("");
-  const [status, setStatus] = useState("");
+  const [page, setPage] = useState(1);
 
-  // Applied filters (only applied on "Filter" click)
-  const [applied, setApplied] = useState({
-    search: "",
-    course: "",
-    group: "",
-    teacher: "",
-    staff: "",
-    reason: "",
-    status: "",
-  });
-
-  const handleFilter = () => {
-    setApplied({ search, course, group, teacher, staff, reason: reasonFilter, status });
+  useEffect(() => {
     setPage(1);
-  };
+  }, [search, course, group, teacher]);
 
-  const handleReset = () => {
+  const uniq = (xs: string[]) => [...new Set(xs)].sort();
+  const courseOptions = useMemo(() => uniq(all.map((r) => r.course)), [all]);
+  const groupOptions = useMemo(() => uniq(all.map((r) => r.group)), [all]);
+  const teacherOptions = useMemo(() => uniq(all.map((r) => r.teacher)), [all]);
+
+  const filtered = useMemo(() => {
+    const q = norm(search);
+    const qd = digitsOnly(search);
+    return all.filter((r) => {
+      if (q && !(r.name.toLowerCase().includes(q) || (qd && r.phone.includes(qd)))) return false;
+      if (course && r.course !== course) return false;
+      if (group && r.group !== group) return false;
+      if (teacher && r.teacher !== teacher) return false;
+      return true;
+    });
+  }, [all, search, course, group, teacher]);
+
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const curPage = Math.min(page, pages);
+  const rows = filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
+
+  const reset = () => {
     setSearch(""); setCourse(""); setGroup(""); setTeacher("");
-    setStaff(""); setReasonFilter(""); setStatus("");
-    setApplied({ search: "", course: "", group: "", teacher: "", staff: "", reason: "", status: "" });
-    setPage(1);
   };
-
-  const filtered = MOCK_DATA.filter((r) => {
-    return (
-      (!applied.search ||
-        r.name.toLowerCase().includes(applied.search.toLowerCase()) ||
-        r.phone.includes(applied.search)) &&
-      (!applied.course || r.course === applied.course) &&
-      (!applied.group || r.group === applied.group) &&
-      (!applied.teacher || r.teacher === applied.teacher) &&
-      (!applied.staff || r.staff === applied.staff) &&
-      (!applied.reason || r.reason === applied.reason) &&
-      (!applied.status || r.status === applied.status)
-    );
-  });
-
-  const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
-  const pageData = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
-    <div className="min-h-screen p-6">
-      {/* Header */}
-      <div className="flex items-center gap-3 mb-4">
-        <Typography variant="h5" sx={{ fontWeight: 700, color: "var(--ink)" }}>
-          Students left the group
-        </Typography>
-        <Typography variant="body2" sx={{ color: "var(--muted)" }}>
-          Quantity — {filtered.length}
-        </Typography>
-      </div>
+    <div className="p-4 sm:p-6">
+      <h1 className="text-xl sm:text-2xl font-semibold text-ink mb-4">Students left group</h1>
 
-      {/* Attention Banner */}
-      <div className="flex items-start gap-3 bg-green-50 border border-green-200 rounded-lg px-4 py-3 mb-5">
-        <div className="mt-0.5 flex-shrink-0 bg-green-500 rounded-full p-0.5">
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-            <path d="M2 7l3.5 3.5L12 3" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </div>
-        <div>
-          <p className="text-green-700 font-semibold text-sm mb-0.5">Attention!</p>
-          <p className="text-green-700 text-xs leading-relaxed">
-            The issues in the report about students who left the learning center have been fixed.
-            Additionally, new necessary columns and filters have been added to the table. Starting
-            from 18.02.2025, all students removed from the group will be recorded in the "New
-            Table," and they will no longer be added to the old table. To see data before
-            18.02.2025, go to the old table.
-          </p>
+      <Notice>The date and the reason of leaving are not recorded yet, so only the group, teacher and join date are shown.</Notice>
+
+      <LoadState loading={loading} error={loadError} onRetry={() => void refresh()} hasData={apiGroups.length > 0} />
+
+      <div className={`${CARD_CLS} px-5 py-4 mb-4`}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          <Field label="Search"><TextInput value={search} onChange={setSearch} placeholder="Search by name or phone" /></Field>
+          <Field label="Course"><SelectInput value={course} onChange={setCourse} options={courseOptions} /></Field>
+          <Field label="Select group"><SelectInput value={group} onChange={setGroup} options={groupOptions} /></Field>
+          <Field label="Teacher"><SelectInput value={teacher} onChange={setTeacher} options={teacherOptions} /></Field>
+          <div><button type="button" onClick={reset} className={BTN_GHOST + " w-full"}>Reset</button></div>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-0 mb-5 border border-line rounded-md w-fit bg-surface overflow-hidden">
-        {(["new", "old"] as const).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`px-5 py-1.5 text-sm font-medium capitalize transition-colors ${
-              tab === t
-                ? "bg-surface text-ink border-b-2 border-blue-400"
-                : "text-muted hover:bg-surface2"
-            }`}
-          >
-            {t.charAt(0).toUpperCase() + t.slice(1)}
-          </button>
-        ))}
-      </div>
-
-      {/* Filters Row 1 */}
-      <div className="flex flex-wrap gap-2 mb-2">
-        {/* Start date */}
-        <TextField
-          size="small"
-          value={startDate}
-          onChange={(e) => setStartDate(e.target.value)}
-          InputProps={{ startAdornment: <MdCalendarToday size={14} className="mr-1 text-muted" /> }}
-          sx={{ ...inputSx, width: 160 }}
-        />
-        {/* End date */}
-        <TextField
-          size="small"
-          value={endDate}
-          onChange={(e) => setEndDate(e.target.value)}
-          InputProps={{ startAdornment: <MdCalendarToday size={14} className="mr-1 text-muted" /> }}
-          sx={{ ...inputSx, width: 160 }}
-        />
-        {/* Search */}
-        <TextField
-          size="small"
-          placeholder="Search by name or phone"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          sx={{ ...inputSx, width: 200 }}
-        />
-        {/* Course */}
-        <Select displayEmpty size="small" value={course} onChange={(e) => setCourse(e.target.value)} sx={{ ...selectSx, width: 150 }}>
-          <MenuItem value=""><em style={{ color: "var(--muted)", fontStyle: "normal" }}>Course</em></MenuItem>
-          {COURSES.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
-        </Select>
-        {/* Group */}
-        <Select displayEmpty size="small" value={group} onChange={(e) => setGroup(e.target.value)} sx={{ ...selectSx, width: 150 }}>
-          <MenuItem value=""><em style={{ color: "var(--muted)", fontStyle: "normal" }}>Group</em></MenuItem>
-          {GROUPS.map((g) => <MenuItem key={g} value={g}>{g}</MenuItem>)}
-        </Select>
-        {/* Teachers */}
-        <Select displayEmpty size="small" value={teacher} onChange={(e) => setTeacher(e.target.value)} sx={{ ...selectSx, width: 170 }}>
-          <MenuItem value=""><em style={{ color: "var(--muted)", fontStyle: "normal" }}>Teachers</em></MenuItem>
-          {TEACHERS.map((t) => <MenuItem key={t} value={t}>{t}</MenuItem>)}
-        </Select>
-        {/* Staff */}
-        <Select displayEmpty size="small" value={staff} onChange={(e) => setStaff(e.target.value)} sx={{ ...selectSx, width: 160 }}>
-          <MenuItem value=""><em style={{ color: "var(--muted)", fontStyle: "normal" }}>Staff</em></MenuItem>
-          {STAFF_LIST.map((s) => <MenuItem key={s} value={s}>{s}</MenuItem>)}
-        </Select>
-        {/* Reasons */}
-        <Select displayEmpty size="small" value={reasonFilter} onChange={(e) => setReasonFilter(e.target.value)} sx={{ ...selectSx, width: 190 }}>
-          <MenuItem value=""><em style={{ color: "var(--muted)", fontStyle: "normal" }}>Reasons for archiving</em></MenuItem>
-          {REASONS.map((r) => <MenuItem key={r} value={r}>{r}</MenuItem>)}
-        </Select>
-      </div>
-
-      {/* Filters Row 2 */}
-      <div className="flex items-center gap-2 mb-5">
-        <Select displayEmpty size="small" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ ...selectSx, width: 140 }}>
-          <MenuItem value=""><em style={{ color: "var(--muted)", fontStyle: "normal" }}>Status</em></MenuItem>
-          {STATUSES.map((s) => <MenuItem key={s} value={s}>{s}</MenuItem>)}
-        </Select>
-        <Button
-          variant="contained"
-          onClick={handleFilter}
-          sx={{
-            backgroundColor: "var(--primary)",
-            "&:hover": { backgroundColor: "#0288d1" },
-            textTransform: "none",
-            fontWeight: 600,
-            borderRadius: "6px",
-            height: 38,
-            px: 3,
-            boxShadow: "none",
-          }}
-        >
-          Filter
-        </Button>
-        <button
-          onClick={handleReset}
-          className="flex items-center justify-center w-9 h-9 border border-line rounded-md bg-surface text-muted hover:bg-surface2 transition-colors"
-        >
-          <MdRefresh size={18} />
-        </button>
-      </div>
-
-      {/* Table toolbar */}
-      <div className="flex justify-end gap-2 mb-3">
-        <button className="flex items-center gap-1.5 px-3 py-1.5 border border-line rounded-md bg-surface text-muted text-sm hover:bg-surface2 transition-colors">
-          <MdTune size={15} /> Filters
-        </button>
-        <button className="flex items-center gap-1.5 px-3 py-1.5 border border-line rounded-md bg-surface text-muted text-sm hover:bg-surface2 transition-colors">
-          <MdViewColumn size={15} /> Columns
-        </button>
-      </div>
-
-      {/* Table */}
-      <div className="bg-surface rounded-lg shadow-sm overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-line">
-              <th className="px-3 py-3 w-8 text-left">
-                <Checkbox size="small" sx={{ color: "var(--border-strong)", "&.Mui-checked": { color: "var(--primary)" } }} />
-              </th>
-              {["#", "Student", "Phone", "Course", "Group", "Teacher", "Status", "Reasons for removal", "Comment", "Staff"].map((h) => (
-                <th key={h} className="text-left px-3 py-3 text-body font-semibold text-xs whitespace-nowrap">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {pageData.length === 0 ? (
-              <tr>
-                <td colSpan={11} className="text-center py-12 text-muted">No Data</td>
+      <div className={`${CARD_CLS} overflow-hidden`}>
+        <div className="overflow-x-auto">
+          <table className="min-w-[760px] w-full text-sm">
+            <thead>
+              <tr className="border-b border-line bg-surface2">
+                <th className={th + " w-10"}>#</th>
+                <th className={th}>Name</th>
+                <th className={th}>Phone</th>
+                <th className={th}>Course</th>
+                <th className={th}>Group</th>
+                <th className={th}>Teacher</th>
+                <th className={th}>Joined</th>
+                <th className={th + " text-right"}>Balance</th>
               </tr>
-            ) : (
-              pageData.map((r, idx) => (
-                <tr key={r.id} className="border-b border-gray-50 hover:bg-surface2 transition-colors">
-                  <td className="px-3 py-3">
-                    <Checkbox size="small" sx={{ color: "var(--border-strong)", "&.Mui-checked": { color: "var(--primary)" } }} />
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={r.key} className="border-b border-line last:border-0 hover:bg-surface2 transition-colors text-body">
+                  <td className="px-4 py-3 text-muted text-xs">{(curPage - 1) * PAGE_SIZE + i + 1}</td>
+                  <td className="px-4 py-3 font-medium text-ink">
+                    <Link to={`/students/${r.studentId}`} className="hover:text-[color:var(--primary)] hover:underline">{r.name}</Link>
                   </td>
-                  <td className="px-3 py-3 text-muted text-sm">{(page - 1) * PAGE_SIZE + idx + 1}</td>
-                  <td className="px-3 py-3">
-                    <span className="text-blue-500 cursor-pointer hover:underline font-medium whitespace-nowrap">
-                      {r.name}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 text-body font-medium whitespace-nowrap">{r.phone}</td>
-                  <td className="px-3 py-3">
-                    <span className="text-blue-500 cursor-pointer hover:underline">{r.course}</span>
-                  </td>
-                  <td className="px-3 py-3">
-                    <span className="text-blue-500 cursor-pointer hover:underline">{r.group}</span>
-                  </td>
-                  <td className="px-3 py-3">
-                    <span className="text-blue-500 cursor-pointer hover:underline whitespace-nowrap">{r.teacher}</span>
-                  </td>
-                  <td className="px-3 py-3 text-body">{r.status}</td>
-                  <td className="px-3 py-3 text-body whitespace-nowrap">{r.reason}</td>
-                  <td className="px-3 py-3 text-muted">{r.comment}</td>
-                  <td className="px-3 py-3">
-                    <div className="text-blue-500 cursor-pointer hover:underline whitespace-nowrap text-sm">{r.staff}</div>
-                    <div className="text-muted text-xs">{r.staffTime}</div>
-                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">{formatStudentPhone(r.phone)}</td>
+                  <td className="px-4 py-3">{r.course}</td>
+                  <td className="px-4 py-3">{r.group}</td>
+                  <td className="px-4 py-3">{r.teacher}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">{fmtDate(r.joinedAt)}</td>
+                  <td className={`px-4 py-3 text-right whitespace-nowrap font-semibold ${r.balance < 0 ? "text-red-500" : "text-body"}`}>{fmt(r.balance)} UZS</td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="flex justify-center py-4 border-t border-line">
-            <Pagination
-              count={totalPages}
-              page={page}
-              onChange={(_, v) => setPage(v)}
-              size="small"
-              sx={{
-                "& .MuiPaginationItem-root": { color: "var(--muted)", borderRadius: "6px" },
-                "& .Mui-selected": { backgroundColor: "var(--primary) !important", color: "#fff !important" },
-              }}
-            />
-          </div>
-        )}
+              ))}
+              {rows.length === 0 && !loading && <EmptyCell cols={8} text="No Data" />}
+            </tbody>
+          </table>
+        </div>
+        <Pager page={curPage} pageSize={PAGE_SIZE} total={filtered.length} onPage={setPage} noun="students" />
       </div>
     </div>
   );

@@ -1,29 +1,30 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 // src/pages/groups/SingleGroup.tsx
 
 import {
-  Box, Chip, Divider, IconButton, List, ListItem,
-  ListItemText, MenuItem, Paper, Select,
-  Stack, Tab, Tabs, Typography,
-  Menu, Dialog, DialogTitle, DialogContent, DialogActions,
-  Button, TextField, Checkbox, FormControlLabel, Switch,
-  Radio, RadioGroup, FormControl,
+  Box, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, IconButton, List,
+  ListItem, ListItemText, Menu, MenuItem, Paper, Select, Stack, Tab, Tabs, TextField, Tooltip, Typography, Button,
 } from "@mui/material";
 import { useNavigate, useParams } from "react-router-dom";
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useEffect, useMemo, type ReactNode } from "react";
 import {
-  MdEdit, MdDelete, MdEmail, MdClose, 
-  MdAcUnit, MdPayment, MdFlag, MdGroup, MdRemoveCircleOutline, MdAlarm,
-  MdCalendarToday, MdDownload, MdPlayCircleOutline,
+  MdEdit, MdDelete, MdEmail, MdClose, MdAcUnit, MdPayment, MdFlag, MdGroup, MdRemoveCircleOutline, MdAlarm,
+  MdDownload, MdPlayCircleOutline,
 } from "react-icons/md";
+import { IoArrowBack } from "react-icons/io5";
 import * as XLSX from "xlsx";
 import { GoPlus } from "react-icons/go";
 import { BsThreeDotsVertical } from "react-icons/bs";
-import { type Group, type Student, formatDate } from "../../types/crm";
+import { type Student, formatDate } from "../../types/crm";
 import { useData } from "../../Context/DataContext";
-import { RightDrawer } from "../../components/RightDrawer";
+import { useToast } from "../../Context/ToastContext";
+import { errorMessage, groupsApi, studentsApi } from "../../api";
+import { SendSmsModal } from "../../components/SendSmsModal";
 
-import { AddStudentDrawer } from "./AddStudentDrawer/AddStudentDrawer"
+import { AddStudentDrawer } from "./AddStudentDrawer/AddStudentDrawer";
+import { ReminderDrawer } from "./ReminderDrawer/ReminderDrawer";
+import { GroupFormDrawer } from "../Groups/GroupFormDrawer";
+import { ConfirmDialog, EmptyState, PaymentDrawer, RemoveStudentDialog, type RemoveChoice } from "../Students/SharedUi";
+import { fmtMoney, localISO, PAGE_PX, safeFileName, usePermissions } from "../Students/shared";
 
 import { Attendance } from "./tabs/Attendance";
 import { Grade } from "./tabs/Grade";
@@ -42,17 +43,7 @@ type GroupStudent = Student & {
   balance?: number;
   archived?: boolean;
   addedAt?: string;
-  activatedAt?: string;
-  frozenAt?: string;
 };
-
-type RemoveReason =
-  | ""
-  | "No attendance"
-  | "Discipline problem"
-  | "Moved to another center"
-  | "Parent request"
-  | "Other";
 
 const enrichStudents = (list: Student[]): GroupStudent[] =>
   list.map((s) => ({
@@ -62,125 +53,20 @@ const enrichStudents = (list: Student[]): GroupStudent[] =>
     addedAt: s.joinedAt ? formatDate(s.joinedAt.slice(0, 10)) : undefined,
   }));
 
-/* ─── shared styles ─── */
-const inputStyle: React.CSSProperties = {
-  width: "100%",
-  border: "1px solid var(--border)",
-  borderRadius: 8,
-  padding: "10px 12px",
-  fontSize: 13,
-  color: "var(--ink)",
-  outline: "none",
-  boxSizing: "border-box",
-  background: "var(--surface)",
-  fontFamily: "inherit",
-};
-
-const labelStyle: React.CSSProperties = {
-  fontSize: 13,
-  fontWeight: 500,
-  color: "var(--ink)",
-  marginBottom: 6,
-  display: "block",
-};
-
-const submitBtn: React.CSSProperties = {
-  background: "var(--primary)",
-  color: "#fff",
-  border: "none",
-  borderRadius: 10,
-  padding: "11px 24px",
-  fontSize: 14,
-  fontWeight: 600,
-  cursor: "pointer",
-};
-
-const cancelBtn: React.CSSProperties = {
-  background: "var(--surface)",
-  color: "#666",
-  border: "1px solid var(--border)",
-  borderRadius: 10,
-  padding: "11px 24px",
-  fontSize: 14,
-  cursor: "pointer",
-};
-
-/* ══════════════════════════════════════════
-   Action Icon Button with hover label
-══════════════════════════════════════════ */
-const ActionIconBtn = ({
-  label,
-  onClick,
-  children,
-  btnRef,
-}: {
-  label: string;
-  onClick?: () => void;
-  children: React.ReactNode;
-  btnRef?: React.Ref<HTMLButtonElement>;
-}) => {
-  const [hovered, setHovered] = useState(false);
-  return (
-    <Box sx={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
-      <IconButton
-        ref={btnRef}
-        size="small"
-        sx={{ border: "1px solid var(--border)", borderRadius: 2 }}
-        onClick={onClick}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-      >
-        {children}
-      </IconButton>
-      {hovered && (
-        <Box
-          sx={{
-            position: "absolute",
-            left: "calc(100% + 8px)",
-            top: "50%",
-            transform: "translateY(-50%)",
-            backgroundColor: "#1a1a1a",
-            color: "#fff",
-            fontSize: 11,
-            fontWeight: 500,
-            px: 1,
-            py: 0.4,
-            borderRadius: 1,
-            whiteSpace: "nowrap",
-            pointerEvents: "none",
-            zIndex: 9999,
-            boxShadow: "0 2px 8px rgba(0,0,0,0.18)",
-            "&::before": {
-              content: '""',
-              position: "absolute",
-              right: "100%",
-              top: "50%",
-              transform: "translateY(-50%)",
-              border: "5px solid transparent",
-              borderRightColor: "#1a1a1a",
-            },
-          }}
-        >
-          {label}
-        </Box>
-      )}
-    </Box>
-  );
-};
+const appendNote = (existing: string | null | undefined, line: string) =>
+  existing ? `${existing}\n${line}` : line;
 
 /* ══════════════════════════════════════════
    Student Hover Card
 ══════════════════════════════════════════ */
 interface StudentCardData {
   id: number;
-  uid: string;
   name: string;
   phone: string;
   active: boolean;
+  archived: boolean;
   balance?: number;
   addedAt?: string;
-  activatedAt?: string;
-  frozenAt?: string;
 }
 
 const StudentHoverCard = ({
@@ -203,7 +89,8 @@ const StudentHoverCard = ({
     const cardWidth = 300;
     let left = rect.right + 10;
     if (left + cardWidth > window.innerWidth - 12) left = rect.left - cardWidth - 10;
-    setPos({ top: rect.top, left });
+    left = Math.max(8, left);
+    setPos({ top: Math.max(8, Math.min(rect.top, window.innerHeight - 340)), left });
   }, [anchorEl, student]);
 
   useEffect(() => {
@@ -220,929 +107,257 @@ const StudentHoverCard = ({
 
   if (!student || !anchorEl) return null;
 
-  const isDebtor = student.balance !== undefined && student.balance < 0;
-  const isFrozen = !student.active;
-  const today = new Date();
-  const dateStr = `${today.getDate().toString().padStart(2, "0")}.${(today.getMonth() + 1).toString().padStart(2, "0")}.${today.getFullYear()}`;
-  const mockPayments = isFrozen
-    ? [
-        { date: "15.05.2026", amount: 500000, label: "Cash" },
-        { date: "01.04.2026", amount: 500000, label: "Payme" },
-      ]
-    : [];
+  const balance = student.balance ?? 0;
+  const isDebtor = balance < 0;
+  const isFrozen = !student.active && !student.archived;
+  const statusLabel = student.archived ? "Archived" : student.active ? "Active (Learns)" : "Frozen (paused)";
 
   return (
-    <div
+    <Box
       ref={cardRef}
-      style={{
+      sx={{
         position: "fixed",
         top: pos.top, left: pos.left,
-        zIndex: 9999,
-        width: 300,
-        background: "var(--surface)",
+        zIndex: 1500,
+        width: "min(300px, calc(100vw - 16px))",
+        bgcolor: "var(--surface)",
         border: "1px solid var(--border)",
-        borderRadius: 12,
-        boxShadow: "0 8px 32px rgba(0,0,0,0.13)",
-        padding: "16px 20px 12px",
+        borderRadius: 3,
+        boxShadow: "var(--shadow-md)",
+        p: "16px 20px 12px",
         animation: "fadeInCard 0.15s ease",
-        pointerEvents: "auto",
+        "@keyframes fadeInCard": {
+          from: { opacity: 0, transform: "translateX(6px)" },
+          to: { opacity: 1, transform: "translateX(0)" },
+        },
       }}
     >
-      <style>{`
-        @keyframes fadeInCard {
-          from { opacity: 0; transform: translateX(6px); }
-          to   { opacity: 1; transform: translateX(0); }
-        }
-      `}</style>
-
-      <div style={{ marginBottom: 12 }}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)" }}>{student.name}</span>
-          <span style={{ fontSize: 12, color: "var(--muted)" }}>(id:{student.id})</span>
-        </div>
-        <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
-          {student.active ? "Active (Learns)" : "Frozen (paused)"}
-        </div>
+      <Box sx={{ mb: 1.5 }}>
+        <Stack direction="row" alignItems="baseline" gap={1} flexWrap="wrap">
+          <Typography component="span" fontSize={15} fontWeight={700} color="var(--ink)">{student.name}</Typography>
+          <Typography component="span" fontSize={12} color="var(--muted)">{`(id:${student.id})`}</Typography>
+        </Stack>
+        <Typography fontSize={12} color="var(--muted)" mt={0.25}>{statusLabel}</Typography>
         {isDebtor && (
-          <span style={{
-            display: "inline-block", marginTop: 6,
-            background: "#e53935", color: "#fff",
-            fontSize: 11, fontWeight: 600, borderRadius: 20, padding: "3px 10px",
-          }}>
+          <Box component="span" sx={{ display: "inline-block", mt: 0.75, bgcolor: "#e53935", color: "#fff", fontSize: 11, fontWeight: 600, borderRadius: 5, px: 1.25, py: 0.4 }}>
             Debtor
-          </span>
+          </Box>
         )}
-      </div>
+      </Box>
 
       {isFrozen && (
-        <>
-          <div style={{
-            background: isDebtor ? "#fff5f5" : "#f1faf4",
-            border: `1px solid ${isDebtor ? "#ffcdd2" : "#c8e6c9"}`,
-            borderRadius: 10,
-            padding: "12px 14px",
-            marginBottom: 12,
-          }}>
-            <div style={{ fontSize: 11, color: "var(--muted)", marginBottom: 6, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.4 }}>
-              {isDebtor ? "Qarzdorlik" : "Balans"}
-            </div>
-            <div style={{
-              fontSize: 18, fontWeight: 700,
-              color: isDebtor ? "#c62828" : "#2e7d32",
-            }}>
-              {student.balance !== undefined
-                ? `${student.balance > 0 ? "+" : ""}${student.balance.toLocaleString()} UZS`
-                : "—"}
-            </div>
-            {student.frozenAt && (
-              <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 6 }}>
-                Muzlatilgan: {student.frozenAt}
-              </div>
-            )}
-          </div>
+        <Box
+          sx={{
+            bgcolor: isDebtor ? "rgba(229,57,53,0.1)" : "rgba(67,160,71,0.1)",
+            border: `1px solid ${isDebtor ? "rgba(229,57,53,0.35)" : "rgba(67,160,71,0.35)"}`,
+            borderRadius: 2.5, px: 1.75, py: 1.5, mb: 1.5,
+          }}
+        >
+          <Typography fontSize={11} color="var(--muted)" fontWeight={600} sx={{ textTransform: "uppercase", letterSpacing: 0.4, mb: 0.75 }}>
+            {isDebtor ? "Qarzdorlik" : "Balans"}
+          </Typography>
+          <Typography fontSize={18} fontWeight={700} sx={{ color: isDebtor ? "#e53935" : "#43a047" }}>
+            {`${balance > 0 ? "+" : ""}${fmtMoney(balance)} UZS`}
+          </Typography>
+        </Box>
+      )}
 
-          <div style={{ marginBottom: 12 }}>
-            <div style={{ fontSize: 11, color: "var(--muted)", marginBottom: 8, fontWeight: 600 }}>So'nggi to'lovlar</div>
-            {mockPayments.length > 0 ? (
-              mockPayments.map((p, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    display: "flex", justifyContent: "space-between", alignItems: "center",
-                    fontSize: 12, padding: "6px 0",
-                    borderBottom: idx < mockPayments.length - 1 ? "1px solid var(--border)" : "none",
-                  }}
-                >
-                  <span style={{ color: "var(--text)" }}>{p.date} · {p.label}</span>
-                  <span style={{ fontWeight: 600, color: "#2e7d32" }}>+{p.amount.toLocaleString()} UZS</span>
-                </div>
-              ))
+      <Divider sx={{ mb: 1.25 }} />
+
+      <Box sx={{ mb: 1.25 }}>
+        <Typography fontSize={11} color="var(--muted)" mb={0.25}>Phone</Typography>
+        <Typography fontSize={13} color="var(--ink)" fontWeight={500}>{student.phone}</Typography>
+      </Box>
+
+      {!isFrozen && (
+        <>
+          <Divider sx={{ mb: 1.25 }} />
+          <Box sx={{ mb: 1.25 }}>
+            <Typography fontSize={11} color="var(--muted)" mb={0.5}>Balance</Typography>
+            {balance !== 0 ? (
+              <Box component="span" sx={{ display: "inline-block", bgcolor: isDebtor ? "#e53935" : "#43a047", color: "#fff", fontSize: 12, fontWeight: 600, borderRadius: 5, px: 1.25, py: 0.4 }}>
+                {`${balance > 0 ? "+" : ""}${fmtMoney(balance)} UZS`}
+              </Box>
             ) : (
-              <span style={{ fontSize: 12, color: "var(--muted)" }}>To'lovlar yo'q</span>
+              <Typography fontSize={12} color="var(--muted)">—</Typography>
             )}
-          </div>
+          </Box>
         </>
       )}
 
-      <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "0 0 10px" }} />
-
-      <div style={{ marginBottom: 10 }}>
-        <div style={{ fontSize: 11, color: "var(--muted)", marginBottom: 2 }}>Phone</div>
-        <div style={{ fontSize: 13, color: "var(--ink)", fontWeight: 500 }}>{student.phone}</div>
-      </div>
-
-      <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "0 0 10px" }} />
-
-      {!isFrozen && (
-        <div style={{ marginBottom: 10 }}>
-          <div style={{ fontSize: 11, color: "var(--muted)", marginBottom: 4 }}>Balance</div>
-          {student.balance !== undefined && student.balance !== 0 ? (
-            <span style={{
-              display: "inline-block",
-              background: isDebtor ? "#e53935" : "#43a047",
-              color: "#fff", fontSize: 12, fontWeight: 600,
-              borderRadius: 20, padding: "3px 10px",
-            }}>
-              {student.balance > 0 ? "+" : ""}
-              {student.balance.toLocaleString()} UZS
-            </span>
-          ) : (
-            <span style={{ fontSize: 12, color: "var(--muted)" }}>—</span>
-          )}
-        </div>
+      {student.addedAt && (
+        <>
+          <Divider sx={{ mb: 1.25 }} />
+          <Box sx={{ mb: 1.75 }}>
+            <Typography fontSize={11} color="var(--muted)" mb={0.25}>Added at</Typography>
+            <Typography fontSize={13} color="var(--ink)">{student.addedAt}</Typography>
+          </Box>
+        </>
       )}
 
-      <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "0 0 10px" }} />
-
-      <div style={{ marginBottom: 10 }}>
-        <div style={{ fontSize: 11, color: "var(--muted)", marginBottom: 2 }}>Added at</div>
-        <div style={{ fontSize: 13, color: "var(--ink)" }}>{student.addedAt || dateStr}</div>
-      </div>
-
-      <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "0 0 10px" }} />
-
-      <div style={{ marginBottom: 14 }}>
-        <div style={{ fontSize: 11, color: "var(--muted)", marginBottom: 2 }}>Activated at</div>
-        <div style={{ fontSize: 13, color: "var(--ink)" }}>{student.activatedAt || dateStr}</div>
-      </div>
-
-      {/* ✅ Go to profile — StudentProfile ga o'tadi */}
-      <div style={{ textAlign: "right" }}>
-        <span
-          style={{ fontSize: 13, color: "var(--primary)", cursor: "pointer", fontWeight: 600 }}
+      <Box sx={{ textAlign: "right" }}>
+        <Box
+          component="span" role="link" tabIndex={0}
           onClick={onGoToProfile}
-          onMouseEnter={(e) => (e.currentTarget.style.textDecoration = "underline")}
-          onMouseLeave={(e) => (e.currentTarget.style.textDecoration = "none")}
+          onKeyDown={(e) => { if (e.key === "Enter") onGoToProfile(); }}
+          sx={{ fontSize: 13, color: "var(--primary)", cursor: "pointer", fontWeight: 600, "&:hover": { textDecoration: "underline" } }}
         >
           Go to profile →
-        </span>
-      </div>
-    </div>
+        </Box>
+      </Box>
+    </Box>
   );
 };
 
-
 /* ══════════════════════════════════════════
-   Top Modal (slides from top)
+   Kichik dialoglar
 ══════════════════════════════════════════ */
-const TopModal = ({
-  open, onClose, title, maxWidth = 520, children,
-}: {
-  open: boolean; onClose: () => void; title: string; maxWidth?: number; children: React.ReactNode;
-}) => (
-  <>
-    <div
-      onClick={onClose}
-      style={{
-        position: "fixed", inset: 0,
-        background: "rgba(0,0,0,0.18)",
-        zIndex: 1200,
-        opacity: open ? 1 : 0,
-        pointerEvents: open ? "auto" : "none",
-        transition: "opacity 0.25s",
-      }}
-    />
-    <div
-      style={{
-        position: "fixed",
-        top: 0,
-        left: "50%",
-        width: "100%",
-        maxWidth,
-        maxHeight: "85vh",
-        background: "var(--surface)",
-        zIndex: 1300,
-        borderRadius: "0 0 12px 12px",
-        boxShadow: "0 8px 32px rgba(0,0,0,0.14)",
-        transform: open ? "translateX(-50%) translateY(0)" : "translateX(-50%) translateY(-110%)",
-        transition: "transform 0.28s cubic-bezier(.4,0,.2,1)",
-        display: "flex",
-        flexDirection: "column",
-        overflow: "hidden",
-      }}
-    >
-      <div style={{
-        display: "flex", alignItems: "center", justifyContent: "space-between",
-        padding: "18px 24px 14px", borderBottom: "1px solid var(--border)", flexShrink: 0,
-      }}>
-        <span style={{ fontSize: 17, fontWeight: 600, color: "var(--ink)" }}>{title}</span>
-        <div onClick={onClose} style={{ cursor: "pointer", color: "var(--muted)", fontSize: 20, display: "flex" }}>
-          <MdClose />
-        </div>
-      </div>
-      <div style={{ padding: 24, overflowY: "auto", flex: 1 }}>{children}</div>
-    </div>
-  </>
+const DialogHeader = ({ children, onClose, icon }: { children: ReactNode; onClose: () => void; icon?: ReactNode }) => (
+  <DialogTitle sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, pb: 1 }}>
+    <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
+      {icon}
+      <Typography component="span" fontWeight={600} fontSize={16} sx={{ wordBreak: "break-word" }}>{children}</Typography>
+    </Box>
+    <IconButton size="small" onClick={onClose} aria-label="Close" sx={{ color: "var(--muted)" }}>
+      <MdClose size={18} />
+    </IconButton>
+  </DialogTitle>
 );
 
-/* ══════════════════════════════════════════
-   Top Dropdown (reusable)
-══════════════════════════════════════════ */
-const TopDropdown = ({
-  open, onClose, anchorRef, children, width = 320,
-}: {
-  open: boolean; onClose: () => void;
-  anchorRef: React.RefObject<HTMLElement>;
-  children: React.ReactNode; width?: number;
-}) => {
-  const dropRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ top: 0, left: 0 });
+const dialogPaperSx = { borderRadius: 3, m: { xs: 2, sm: 4 } } as const;
 
-  useEffect(() => {
-    if (open && anchorRef.current) {
-      const rect = anchorRef.current.getBoundingClientRect();
-      setPos({ top: rect.bottom + 8, left: Math.min(rect.left, window.innerWidth - width - 12) });
-    }
-  }, [open, anchorRef, width]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (
-        dropRef.current && !dropRef.current.contains(e.target as Node) &&
-        anchorRef.current && !anchorRef.current.contains(e.target as Node)
-      ) onClose();
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open, onClose, anchorRef]);
-
-  if (!open) return null;
-
-  return (
-    <div
-      ref={dropRef}
-      style={{
-        position: "fixed",
-        top: pos.top, left: pos.left,
-        zIndex: 1400,
-        background: "var(--surface)",
-        border: "1px solid var(--border)",
-        borderRadius: 12,
-        boxShadow: "0 8px 32px rgba(0,0,0,0.13)",
-        padding: 20,
-        width,
-        animation: "dropDown 0.18s ease",
-      }}
-    >
-      <style>{`@keyframes dropDown { from{opacity:0;transform:translateY(-8px)} to{opacity:1;transform:translateY(0)} }`}</style>
-      {children}
-    </div>
-  );
-};
-
-/* ══════════════════════════════════════════
-   Make Frozen Modal
-══════════════════════════════════════════ */
-const FreezeModal = ({
-  open, onClose, student, onConfirm,
-}: {
-  open: boolean;
-  onClose: () => void;
-  student: Student | null;
-  onConfirm: (data: { comment: string; fromDate: string; recalculate: boolean }) => void;
-}) => {
+/** Muzlatish: izoh ixtiyoriy va o'quvchi eslatmasiga yoziladi */
+const FreezeDialog = ({
+  open, onClose, studentName, onConfirm,
+}: { open: boolean; onClose: () => void; studentName: string; onConfirm: (comment: string) => Promise<boolean> }) => {
   const [comment, setComment] = useState("");
-  const [fromDate, setFromDate] = useState(new Date().toISOString().slice(0, 10));
-  const [recalculate, setRecalculate] = useState(false);
-
-  const handleSubmit = () => {
-    onConfirm({ comment, fromDate, recalculate });
-    setComment("");
-    setFromDate(new Date().toISOString().slice(0, 10));
-    setRecalculate(false);
-    onClose();
-  };
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) setComment(""); }, [open]);
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      PaperProps={{ sx: { borderRadius: 3, width: 420, p: 1 } }}
-    >
-      <DialogTitle sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", pb: 1 }}>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-          <MdAcUnit size={20} color="var(--primary)" />
-          <Typography fontWeight={600} fontSize={16}>
-            Make Frozen — {student?.name}
-          </Typography>
-        </Box>
-        <IconButton size="small" onClick={onClose} sx={{ color: "var(--muted)" }}>
-          <MdClose size={18} />
-        </IconButton>
-      </DialogTitle>
-
-      <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2.5, pt: 1.5 }}>
-        {/* Comment */}
-        <Box>
-          <Typography fontSize={13} fontWeight={500} color="var(--text)" mb={0.8}>
-            Comment
-          </Typography>
-          <TextField
-            fullWidth
-            size="small"
-            multiline
-            rows={3}
-            placeholder="Freeze sababini kiriting..."
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            sx={{ "& .MuiOutlinedInput-root": { borderRadius: "8px", fontSize: 13 } }}
-          />
-        </Box>
-
-        {/* From date */}
-        <Box>
-          <Typography fontSize={13} fontWeight={500} color="var(--text)" mb={0.8}>
-            Qachondan muzlatish
-          </Typography>
-          <TextField
-            fullWidth
-            size="small"
-            type="date"
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-            InputLabelProps={{ shrink: true }}
-            sx={{ "& .MuiOutlinedInput-root": { borderRadius: "8px", fontSize: 13 } }}
-          />
-        </Box>
-
-        {/* Recalculate checkbox */}
-        <FormControlLabel
-          control={
-            <Checkbox
-              checked={recalculate}
-              onChange={(e) => setRecalculate(e.target.checked)}
-              size="small"
-              sx={{ color: "var(--border-strong)", "&.Mui-checked": { color: "var(--primary)" } }}
-            />
-          }
-          label={
-            <Typography fontSize={13} color="var(--text)">
-              Recalculate the balance
-            </Typography>
-          }
-          sx={{ m: 0 }}
+    <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" PaperProps={{ sx: dialogPaperSx }}>
+      <DialogHeader onClose={onClose} icon={<MdAcUnit size={20} color="var(--primary)" />}>
+        {`Make Frozen — ${studentName}`}
+      </DialogHeader>
+      <DialogContent sx={{ pt: 1.5 }}>
+        <Typography fontSize={13} color="var(--muted)" mb={1.5}>
+          The student will become inactive in all groups. You can activate them again at any time.
+        </Typography>
+        <Typography fontSize={13} fontWeight={500} color="var(--text)" mb={0.8}>Comment</Typography>
+        <TextField
+          fullWidth size="small" multiline minRows={3} placeholder="Freeze sababini kiriting..."
+          value={comment} onChange={(e) => setComment(e.target.value)}
+          sx={{ "& .MuiOutlinedInput-root": { borderRadius: "8px", fontSize: 13 } }}
         />
       </DialogContent>
-
       <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
+        <Button onClick={onClose} disabled={busy} sx={{ color: "var(--muted)" }}>Cancel</Button>
         <Button
-          variant="outlined"
-          onClick={onClose}
-          sx={{
-            borderRadius: "8px", textTransform: "none",
-            borderColor: "var(--border)", color: "#666", fontSize: 13,
-          }}
-        >
-          Cancel
-        </Button>
-        <Button
-          variant="contained"
-          onClick={handleSubmit}
-          sx={{
-            borderRadius: "8px", textTransform: "none",
-            bgcolor: "var(--primary)", fontSize: 13, fontWeight: 600,
-            "&:hover": { bgcolor: "var(--primary-dark)" },
-          }}
-        >
-          Muzlatish
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-};
-
-/* ══════════════════════════════════════════
-   Activate Modal
-══════════════════════════════════════════ */
-const ActivateModal = ({
-  open, onClose, onConfirm,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onConfirm: (activateDate: string) => void;
-}) => {
-  const [activateDate, setActivateDate] = useState("");
-
-  const handleSubmit = () => {
-    if (!activateDate) return;
-    onConfirm(activateDate);
-    setActivateDate("");
-    onClose();
-  };
-
-  const handleClose = () => {
-    setActivateDate("");
-    onClose();
-  };
-
-  return (
-    <Dialog
-      open={open}
-      onClose={handleClose}
-      PaperProps={{ sx: { borderRadius: 3, width: 400, maxWidth: "95vw" } }}
-    >
-      <DialogTitle sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", pb: 1, pt: 2.5, px: 2.5 }}>
-        <Typography fontWeight={600} fontSize={16} color="var(--ink)">
-          Select activate date
-        </Typography>
-        <IconButton size="small" onClick={handleClose} sx={{ color: "var(--muted)" }}>
-          <MdClose size={18} />
-        </IconButton>
-      </DialogTitle>
-
-      <DialogContent sx={{ px: 2.5, pt: 1, pb: 2 }}>
-        <Box sx={{ position: "relative" }}>
-          <MdCalendarToday
-            size={18}
-            color="var(--muted)"
-            style={{
-              position: "absolute",
-              left: 14,
-              top: "50%",
-              transform: "translateY(-50%)",
-              pointerEvents: "none",
-              zIndex: 1,
-            }}
-          />
-          <TextField
-            fullWidth
-            type="date"
-            value={activateDate}
-            onChange={(e) => setActivateDate(e.target.value)}
-            placeholder="No date selected"
-            InputLabelProps={{ shrink: true }}
-            sx={{
-              "& .MuiOutlinedInput-root": {
-                borderRadius: "10px",
-                pl: 4.5,
-                fontSize: 14,
-                "& fieldset": { borderColor: "var(--border)" },
-              },
-              "& .MuiOutlinedInput-input": {
-                color: activateDate ? "var(--ink)" : "var(--muted)",
-              },
-            }}
-            inputProps={{
-              style: { paddingLeft: 36 },
-            }}
-          />
-          {!activateDate && (
-            <Typography
-              sx={{
-                position: "absolute",
-                left: 44,
-                top: "50%",
-                transform: "translateY(-50%)",
-                fontSize: 14,
-                color: "var(--muted)",
-                pointerEvents: "none",
-              }}
-            >
-              No date selected
-            </Typography>
-          )}
-        </Box>
-      </DialogContent>
-
-      <DialogActions sx={{ justifyContent: "center", pb: 3, px: 2.5 }}>
-        <Button
-          variant="contained"
-          onClick={handleSubmit}
-          disabled={!activateDate}
-          sx={{
-            borderRadius: 999,
-            textTransform: "none",
-            bgcolor: activateDate ? "#7a8fa6" : "#c5cdd8",
-            fontSize: 14,
-            fontWeight: 600,
-            px: 5,
-            py: 1.2,
-            minWidth: 140,
-            boxShadow: "none",
-            "&:hover": { bgcolor: activateDate ? "#6b7f96" : "#c5cdd8", boxShadow: "none" },
-          }}
-        >
-          Submit
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-};
-
-/* ══════════════════════════════════════════
-   Edit Group Drawer
-══════════════════════════════════════════ */
-const EditGroupDrawer = ({ group, open, onClose }: { group: Group; open: boolean; onClose: () => void }) => {
-  const { updateGroup, courses, rooms, branches } = useData();
-  const [form, setForm] = useState({
-    name: group.name, course: group.course, room: group.room, branch: group.branch ?? "",
-    price: group.price ?? 0, startDate: group.startDate, endDate: group.endDate,
-  });
-  const [saving, setSaving] = useState(false);
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-    setForm((f) => ({ ...f, [k]: k === "price" ? Number(e.target.value) : e.target.value }));
-
-  const save = async () => {
-    setSaving(true);
-    const ok = await updateGroup(group.id, form);
-    setSaving(false);
-    if (ok) onClose();
-  };
-
-  return (
-    <RightDrawer open={open} onClose={onClose} title="Edit Group">
-      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-        <div><label style={labelStyle}>Group name</label><input style={inputStyle} value={form.name} onChange={set("name")} /></div>
-        <div>
-          <label style={labelStyle}>Course</label>
-          <select style={inputStyle} value={form.course} onChange={set("course")}>
-            {courses.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-          </select>
-        </div>
-        <div>
-          <label style={labelStyle}>Branch</label>
-          <select style={inputStyle} value={form.branch} onChange={set("branch")}>
-            <option value="">—</option>
-            {branches.map((b) => <option key={b.id} value={b.name}>{b.name}</option>)}
-          </select>
-        </div>
-        <div><label style={labelStyle}>Price (UZS)</label><input style={inputStyle} type="number" value={form.price} onChange={set("price")} /></div>
-        <div>
-          <label style={labelStyle}>Room</label>
-          <select style={inputStyle} value={form.room} onChange={set("room")}>
-            <option value="">—</option>
-            {rooms.map((r) => <option key={r.id} value={r.name}>{r.name}</option>)}
-          </select>
-        </div>
-        <div><label style={labelStyle}>Start date</label><input style={inputStyle} type="date" value={form.startDate} onChange={set("startDate")} /></div>
-        <div><label style={labelStyle}>End date</label><input style={inputStyle} type="date" value={form.endDate} onChange={set("endDate")} /></div>
-        <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
-          <button style={submitBtn} onClick={save} disabled={saving}>{saving ? "Saving..." : "Save"}</button>
-          <button style={cancelBtn} onClick={onClose}>Cancel</button>
-        </div>
-      </div>
-    </RightDrawer>
-  );
-};
-
-/* ══════════════════════════════════════════
-   Delete Group Dropdown
-══════════════════════════════════════════ */
-const DeleteDropdown = ({
-  open, onClose, anchorRef, groupName, onConfirm,
-}: {
-  open: boolean; onClose: () => void;
-  anchorRef: React.RefObject<HTMLElement>;
-  groupName: string; onConfirm: () => void;
-}) => (
-  <TopDropdown open={open} onClose={onClose} anchorRef={anchorRef} width={300}>
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-      <span style={{ fontSize: 14, fontWeight: 600, color: "#c0392b" }}>🗑 Delete Group</span>
-      <MdClose size={16} color="var(--muted)" style={{ cursor: "pointer" }} onClick={onClose} />
-    </div>
-    <p style={{ fontSize: 13, color: "var(--text)", margin: "0 0 16px" }}>
-      <b>{groupName}</b> guruhini o'chirishni tasdiqlaysizmi?
-    </p>
-    <div style={{ display: "flex", gap: 8 }}>
-      <button style={cancelBtn} onClick={onClose}>Cancel</button>
-      <button style={{ ...submitBtn, background: "#c0392b" }} onClick={onConfirm}>Delete</button>
-    </div>
-  </TopDropdown>
-);
-
-/* ══════════════════════════════════════════
-   SMS Drawer
-══════════════════════════════════════════ */
-const SmsDrawer = ({
-  open, onClose, studentCount,
-}: {
-  open: boolean; onClose: () => void; studentCount: number;
-}) => {
-  const [message, setMessage] = useState("");
-  const smsCount = message.length === 0 ? 1 : Math.ceil(message.length / 160);
-
-  return (
-    <RightDrawer open={open} onClose={onClose} title="Send SMS to group" width={480}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-        <div style={{ fontSize: 15, fontWeight: 500, color: "var(--ink)" }}>
-          Sender: <span style={{ color: "var(--primary)" }}>3700</span>
-        </div>
-        <div>
-          <textarea
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder="Enter a message"
-            style={{ ...inputStyle, minHeight: 140, resize: "vertical" }}
-          />
-          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 12, color: "var(--muted)" }}>
-            <span>{message.length} symbols ( ~ {smsCount} SMS )</span>
-            <span>{studentCount} selected stud.</span>
-          </div>
-        </div>
-        <div style={{ display: "flex", gap: 10 }}>
-          <button style={submitBtn} onClick={() => { setMessage(""); onClose(); }}>Send SMS</button>
-          <button style={cancelBtn} onClick={onClose}>Cancel</button>
-        </div>
-      </div>
-    </RightDrawer>
-  );
-};
-
-/* ══════════════════════════════════════════
-   Add Note Modal (from top)
-══════════════════════════════════════════ */
-const AddNoteModal = ({
-  open, onClose, student,
-}: {
-  open: boolean; onClose: () => void; student: Student | null;
-}) => {
-  const [note, setNote] = useState("");
-
-  const handleClose = () => {
-    setNote("");
-    onClose();
-  };
-
-  return (
-    <TopModal open={open} onClose={handleClose} title="Add new note">
-      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-        {student && (
-          <div>
-            <label style={labelStyle}>Student</label>
-            <input style={{ ...inputStyle, background: "var(--surface-2)", color: "#666" }} value={student.name} readOnly />
-          </div>
-        )}
-        <div>
-          <label style={labelStyle}>Note</label>
-          <textarea
-            style={{ ...inputStyle, minHeight: 120, resize: "vertical" }}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Enter note..."
-          />
-        </div>
-        <div style={{ display: "flex", gap: 10 }}>
-          <button style={paymentSubmitBtn} onClick={handleClose}>Save</button>
-          <button style={cancelBtn} onClick={handleClose}>Cancel</button>
-        </div>
-      </div>
-    </TopModal>
-  );
-};
-
-const PAYMENT_METHODS_LEFT = ["Cash", "Card", "Bank account", "Payme"] as const;
-const PAYMENT_METHODS_RIGHT = ["Click", "Uzum", "Humo"] as const;
-
-const paymentSubmitBtn: React.CSSProperties = {
-  background: "var(--primary)",
-  color: "#fff",
-  border: "none",
-  borderRadius: 999,
-  padding: "12px 32px",
-  fontSize: 14,
-  fontWeight: 600,
-  cursor: "pointer",
-};
-
-/* ══════════════════════════════════════════
-   Add Payment Drawer (from right)
-══════════════════════════════════════════ */
-const AddPaymentDrawer = ({
-  open, onClose, student,
-}: {
-  open: boolean; onClose: () => void; student: Student | null;
-}) => {
-  const { addPayment } = useData();
-  const [method, setMethod] = useState("Cash");
-  const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [comment, setComment] = useState("");
-
-  const balance = student?.balance ?? 0;
-
-  const handleClose = () => {
-    setMethod("Cash");
-    setAmount("");
-    setDate(new Date().toISOString().slice(0, 10));
-    setComment("");
-    onClose();
-  };
-
-  const formatBalance = (n: number) =>
-    `${n < 0 ? "-" : ""}${Math.abs(n).toLocaleString("ru-RU")} UZS`;
-
-  return (
-    <RightDrawer open={open} onClose={handleClose} title="Add payment" width={420}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-        <div>
-          <label style={labelStyle}>Student</label>
-          <input
-            style={{ ...inputStyle, background: "var(--surface-2)", color: "var(--text)", cursor: "default" }}
-            value={student?.name ?? ""}
-            readOnly
-          />
-        </div>
-
-        <div>
-          <label style={labelStyle}>Balance</label>
-          <span
-            style={{
-              display: "inline-block",
-              background: "var(--primary)",
-              color: "#fff",
-              fontSize: 13,
-              fontWeight: 600,
-              padding: "6px 14px",
-              borderRadius: 999,
-            }}
-          >
-            {formatBalance(balance)}
-          </span>
-        </div>
-
-        <div>
-          <label style={labelStyle}>Method pay</label>
-          <div style={{ display: "flex", gap: 24, marginTop: 4 }}>
-            <FormControl component="fieldset" sx={{ flex: 1 }}>
-              <RadioGroup value={method} onChange={(e) => setMethod(e.target.value)}>
-                {PAYMENT_METHODS_LEFT.map((m) => (
-                  <FormControlLabel
-                    key={m}
-                    value={m}
-                    control={<Radio size="small" sx={{ color: "var(--muted)", "&.Mui-checked": { color: "var(--primary)" } }} />}
-                    label={<span style={{ fontSize: 13, color: "var(--text)" }}>{m}</span>}
-                    sx={{ m: 0, mb: 0.5 }}
-                  />
-                ))}
-              </RadioGroup>
-            </FormControl>
-            <FormControl component="fieldset" sx={{ flex: 1 }}>
-              <RadioGroup value={method} onChange={(e) => setMethod(e.target.value)}>
-                {PAYMENT_METHODS_RIGHT.map((m) => (
-                  <FormControlLabel
-                    key={m}
-                    value={m}
-                    control={<Radio size="small" sx={{ color: "var(--muted)", "&.Mui-checked": { color: "var(--primary)" } }} />}
-                    label={<span style={{ fontSize: 13, color: "var(--text)" }}>{m}</span>}
-                    sx={{ m: 0, mb: 0.5 }}
-                  />
-                ))}
-              </RadioGroup>
-            </FormControl>
-          </div>
-        </div>
-
-        <div>
-          <label style={labelStyle}>Amount</label>
-          <input
-            style={inputStyle}
-            type="number"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            placeholder=""
-          />
-        </div>
-
-        <div>
-          <label style={labelStyle}>Date</label>
-          <div style={{ position: "relative" }}>
-            <MdCalendarToday
-              size={16}
-              color="var(--muted)"
-              style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}
-            />
-            <input
-              type="date"
-              style={{ ...inputStyle, paddingLeft: 36 }}
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </div>
-        </div>
-
-        <div>
-          <label style={labelStyle}>Comment</label>
-          <textarea
-            style={{ ...inputStyle, minHeight: 100, resize: "vertical" }}
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-          />
-        </div>
-
-        <button
-          type="button"
-          style={{ ...paymentSubmitBtn, opacity: student && Number(amount) > 0 ? 1 : 0.5 }}
-          disabled={!student || !(Number(amount) > 0)}
+          variant="contained" disabled={busy} sx={{ borderRadius: "8px", fontWeight: 600 }}
           onClick={async () => {
-            if (student && (await addPayment({ studentId: student.id, amount: Number(amount), method, date, comment }))) handleClose();
+            setBusy(true);
+            try { if (await onConfirm(comment.trim())) onClose(); } finally { setBusy(false); }
           }}
         >
-          Submit
-        </button>
-      </div>
-    </RightDrawer>
+          {busy ? "Saving..." : "Muzlatish"}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 };
 
-/* ══════════════════════════════════════════
-   Reminder Drawer
-══════════════════════════════════════════ */
-const ReminderDrawer = ({
-  open, onClose, student,
+/** Boshqa guruhga ko'chirish */
+const MoveDialog = ({
+  open, onClose, studentName, targets, onConfirm,
 }: {
-  open: boolean; onClose: () => void; student: Student | null;
+  open: boolean; onClose: () => void; studentName: string;
+  targets: Array<{ id: number; name: string }>;
+  onConfirm: (groupId: number) => Promise<boolean>;
 }) => {
-  const [name, setName] = useState(student?.name ?? "");
-  const [comment, setComment] = useState("");
-  const [reminderDate, setReminderDate] = useState("");
-  const [employee, setEmployee] = useState("");
-
-  useEffect(() => {
-    if (open) setName(student?.name ?? "");
-  }, [open, student]);
-
-  const handleClose = () => {
-    setName(student?.name ?? "");
-    setComment("");
-    setReminderDate("");
-    setEmployee("");
-    onClose();
-  };
+  const [target, setTarget] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) setTarget(""); }, [open]);
 
   return (
-    <TopModal open={open} onClose={handleClose} title="Add new note" maxWidth={640}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        <div>
-          <label style={labelStyle}>Name</label>
-          <input
-            style={inputStyle}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder=""
+    <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" PaperProps={{ sx: dialogPaperSx }}>
+      <DialogHeader onClose={onClose}>{`Move — ${studentName}`}</DialogHeader>
+      <DialogContent sx={{ pt: 1.5 }}>
+        <TextField
+          select fullWidth size="small" value={target} onChange={(e) => setTarget(e.target.value)}
+          SelectProps={{ displayEmpty: true }}
+          sx={{ "& .MuiOutlinedInput-root": { borderRadius: "8px", fontSize: 14 } }}
+        >
+          <MenuItem value="" disabled>Select group</MenuItem>
+          {targets.length === 0 && <MenuItem disabled>No groups found</MenuItem>}
+          {targets.map((g) => <MenuItem key={g.id} value={String(g.id)}>{g.name}</MenuItem>)}
+        </TextField>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2.5 }}>
+        <Button onClick={onClose} disabled={busy} sx={{ color: "var(--muted)" }}>Cancel</Button>
+        <Button
+          variant="contained" disabled={!target || busy} sx={{ borderRadius: "8px", fontWeight: 600 }}
+          onClick={async () => {
+            setBusy(true);
+            try { if (await onConfirm(Number(target))) onClose(); } finally { setBusy(false); }
+          }}
+        >
+          {busy ? "Saving..." : "Move"}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
+/** O'quvchiga eslatma (izoh) qo'shish — o'quvchi kartasidagi izohga sana bilan yoziladi */
+const NoteDialog = ({
+  open, onClose, studentName, onSave,
+}: { open: boolean; onClose: () => void; studentName: string; onSave: (note: string) => Promise<boolean> }) => {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) setNote(""); }, [open]);
+
+  return (
+    <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" PaperProps={{ sx: dialogPaperSx }}>
+      <DialogHeader onClose={onClose}>Add new note</DialogHeader>
+      <DialogContent sx={{ pt: 1.5 }}>
+        <Stack gap={2}>
+          <TextField label="Student" size="small" fullWidth value={studentName} InputProps={{ readOnly: true }} />
+          <TextField
+            label="Note" size="small" fullWidth multiline minRows={4} placeholder="Enter note..." autoFocus
+            value={note} onChange={(e) => setNote(e.target.value)}
           />
-        </div>
-        <div>
-          <label style={labelStyle}>Comment</label>
-          <textarea
-            style={{ ...inputStyle, minHeight: 110, resize: "vertical" }}
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            placeholder=""
-          />
-        </div>
-        <div style={{ position: "relative" }}>
-          <MdCalendarToday
-            size={16}
-            color="var(--muted)"
-            style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}
-          />
-          <input
-            type="date"
-            style={{ ...inputStyle, paddingLeft: 36, color: reminderDate ? "var(--ink)" : "var(--muted)" }}
-            value={reminderDate}
-            onChange={(e) => setReminderDate(e.target.value)}
-          />
-        </div>
-        <div>
-          <select
-            style={{ ...inputStyle, color: employee ? "var(--ink)" : "var(--muted)" }}
-            value={employee}
-            onChange={(e) => setEmployee(e.target.value)}
-          >
-            <option value="">Select employee</option>
-            <option value="Ugilbeka Abdullaeva">Ugilbeka Abdullaeva</option>
-            <option value="Maksuda Abraykulova">Maksuda Abraykulova</option>
-            <option value="Iskandar Tojiyev">Iskandar Tojiyev</option>
-          </select>
-        </div>
-        <div style={{ marginTop: 8 }}>
-          <button style={{ ...submitBtn, borderRadius: 999, padding: "12px 30px", background: "#0f5c9a" }} onClick={handleClose}>
-            Save
-          </button>
-        </div>
-      </div>
-    </TopModal>
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2.5 }}>
+        <Button onClick={onClose} disabled={busy} sx={{ color: "var(--muted)" }}>Cancel</Button>
+        <Button
+          variant="contained" disabled={!note.trim() || busy} sx={{ borderRadius: 999, px: 4 }}
+          onClick={async () => {
+            setBusy(true);
+            try { if (await onSave(note.trim())) onClose(); } finally { setBusy(false); }
+          }}
+        >
+          {busy ? "Saving..." : "Save"}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 };
 
 /* ══════════════════════════════════════════
-   Add Student Drawer
+   Asosiy sahifa
 ══════════════════════════════════════════ */
-
-
-
-
-
 export const SingleGroup = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { toast } = useToast();
+  const perms = usePermissions();
   const [tabIndex, setTabIndex] = useState(0);
   const [sortBy, setSortBy] = useState("By A-Z");
-  const [showCoins, setShowCoins] = useState(false);
 
   const {
-    groups, teachers, loading, deleteGroup, updateStudent, deleteStudents, addStudentToGroup, removeStudentFromGroup,
+    groups, apiGroups, apiStudents, teachers, loading, loadError, refresh, mutate,
+    deleteGroup, updateStudent, deleteStudents, addStudentToGroup,
   } = useData();
   const group = groups.find((g) => g.id === Number(id));
   const teacher = group ? teachers.find((t) => t.id === group.teacherId) : undefined;
@@ -1159,35 +374,52 @@ export const SingleGroup = () => {
   const hoverTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const leaveTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Drawers
+  useEffect(() => () => {
+    if (hoverTimeout.current) clearTimeout(hoverTimeout.current);
+    if (leaveTimeout.current) clearTimeout(leaveTimeout.current);
+  }, []);
+
+  // Drawers / dialogs
   const [editOpen, setEditOpen] = useState(false);
   const [smsOpen, setSmsOpen] = useState(false);
   const [addStudentOpen, setAddStudentOpen] = useState(false);
-
-  // Delete dropdown
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const deleteAnchorRef = useRef<HTMLButtonElement>(null);
-
-  // ✅ Yangi action state lar
+  const [deletingGroup, setDeletingGroup] = useState(false);
   const [freezeOpen, setFreezeOpen] = useState(false);
   const [activateOpen, setActivateOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
-  const [moveTarget, setMoveTarget] = useState("");
+  const [removing, setRemoving] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [reminderOpen, setReminderOpen] = useState(false);
-  const [removeDeleteMode, setRemoveDeleteMode] = useState(false);
-  const [removeReason, setRemoveReason] = useState<RemoveReason>("");
-  const [removeComment, setRemoveComment] = useState("");
-  const [removeRecalculate, setRemoveRecalculate] = useState(false);
-  const [removeScope, setRemoveScope] = useState<"current" | "all">("current");
 
-  if (!group && loading) return <Box p={4}><Typography>Loading...</Typography></Box>;
+  // Tanlangan o'quvchi hozir a'zo bo'lgan guruhlar (olib tashlash/ko'chirish dialoglari uchun)
+  const studentGroups = useMemo(
+    () => (selectedStudent
+      ? apiGroups.filter((g) => g.students.some((s) => s.id === selectedStudent.id && s.enrolled)).map((g) => ({ id: g.id, name: g.name }))
+      : []),
+    [apiGroups, selectedStudent],
+  );
+  const moveTargets = useMemo(
+    () => apiGroups
+      .filter((g) => g.id !== Number(id) && g.status === "Active" && !studentGroups.some((sg) => sg.id === g.id))
+      .map((g) => ({ id: g.id, name: g.name })),
+    [apiGroups, id, studentGroups],
+  );
+  const excludeIds = useMemo(() => students.filter((s) => !s.archived).map((s) => s.id), [students]);
+
+  if (!group && loading) return <Box p={4} sx={{ display: "grid", placeItems: "center" }}><CircularProgress size={28} /></Box>;
 
   if (!group) {
     return (
-      <Box p={4}><Typography>Group not found.</Typography></Box>
+      <Box sx={{ p: PAGE_PX }}>
+        <Button startIcon={<IoArrowBack />} onClick={() => navigate("/groups")} sx={{ mb: 2, textTransform: "none", fontWeight: 600 }}>
+          Groups
+        </Button>
+        <Typography>{loadError ?? "Group not found."}</Typography>
+        {loadError && <Button size="small" variant="outlined" sx={{ mt: 1.5 }} onClick={() => void refresh()}>Retry</Button>}
+      </Box>
     );
   }
 
@@ -1198,6 +430,7 @@ export const SingleGroup = () => {
   );
 
   const archivedCount = students.filter((s) => s.archived).length;
+  const activeStudents = students.filter((s) => !s.archived);
 
   const handleOpenMenu = (e: React.MouseEvent<HTMLElement>, student: GroupStudent) => {
     e.stopPropagation();
@@ -1206,30 +439,30 @@ export const SingleGroup = () => {
   };
   const handleCloseMenu = () => setMenuAnchor(null);
 
-  // ✅ Go to profile — uid format: groupId-studentId
+  // Go to profile — uid format: groupId-studentId
   const handleGoToProfile = (studentId: number) => {
     setHoverStudent(null);
     setHoverAnchorEl(null);
-    // Students page da uid = `${group.id}-${student.id}` formatida
     navigate(`/students/${group.id}-${studentId}`);
   };
 
-  // Hover handlers
+  // Hover handlers (faqat sichqoncha bor qurilmalarda)
+  const canHover = () => typeof window.matchMedia === "function" && window.matchMedia("(hover: hover)").matches;
+
   const handleStudentMouseEnter = (e: React.MouseEvent<HTMLElement>, student: GroupStudent) => {
+    if (!canHover()) return;
     if (leaveTimeout.current) clearTimeout(leaveTimeout.current);
     if (hoverTimeout.current) clearTimeout(hoverTimeout.current);
     const target = e.currentTarget;
     hoverTimeout.current = setTimeout(() => {
       setHoverStudent({
         id: student.id,
-        uid: `${group.id}-${student.id}`,
         name: student.name,
         phone: student.phone,
         active: student.active,
+        archived: Boolean(student.archived),
         balance: student.balance,
         addedAt: student.addedAt,
-        activatedAt: student.activatedAt,
-        frozenAt: student.frozenAt,
       });
       setHoverAnchorEl(target);
     }, student.active ? 200 : 80);
@@ -1254,125 +487,194 @@ export const SingleGroup = () => {
     }, 250);
   };
 
-  // Muzlatish/faollashtirish o'quvchi holatini (active) o'zgartiradi
-  const handleFreezeConfirm = () => {
-    if (selectedStudent) updateStudent(selectedStudent.id, { active: false });
+  const commentOf = (studentId: number) => apiStudents.find((s) => s.id === studentId)?.comment ?? null;
+
+  // Muzlatish/faollashtirish o'quvchi holatini (active) o'zgartiradi — o'quvchining hamma guruhlarida
+  const handleFreezeConfirm = (comment: string) => {
+    if (!selectedStudent) return Promise.resolve(false);
+    const sid = selectedStudent.id;
+    return mutate(
+      () => studentsApi.update(sid, {
+        active: false,
+        ...(comment ? { comment: appendNote(commentOf(sid), `${localISO()}: ${comment}`) } : {}),
+      }),
+      "O'quvchi muzlatildi",
+    );
   };
 
-  const handleActivateConfirm = () => {
-    if (selectedStudent) updateStudent(selectedStudent.id, { active: true });
+  const handleActivateConfirm = async () => {
+    if (selectedStudent && (await updateStudent(selectedStudent.id, { active: true }))) setActivateOpen(false);
+  };
+
+  const handleActivateArchived = () => {
+    if (selectedStudent) void addStudentToGroup(group.id, selectedStudent.id);
+    handleCloseMenu();
+  };
+
+  const handleMove = (targetId: number) => {
+    if (!selectedStudent) return Promise.resolve(false);
+    const sid = selectedStudent.id;
+    return mutate(async () => {
+      await groupsApi.addStudent(targetId, sid);
+      try {
+        await groupsApi.removeStudent(group.id, sid);
+      } catch (e) {
+        await refresh(); // qo'shildi, lekin eski guruhdan chiqarilmadi — holatni yangilaymiz
+        throw e;
+      }
+    }, "O'quvchi ko'chirildi");
+  };
+
+  const handleSaveNote = (note: string) => {
+    if (!selectedStudent) return Promise.resolve(false);
+    const sid = selectedStudent.id;
+    return mutate(
+      () => studentsApi.update(sid, { comment: appendNote(commentOf(sid), `${localISO()}: ${note}`) }),
+      "Eslatma saqlandi",
+    );
+  };
+
+  const handleRemoveConfirm = async (c: RemoveChoice) => {
+    if (!selectedStudent) return;
+    const sid = selectedStudent.id;
+    setRemoving(true);
+    try {
+      if (c.mode === "delete") {
+        if (await deleteStudents([sid])) setRemoveOpen(false);
+        return;
+      }
+      const targets = c.scope === "all" ? studentGroups.map((g) => g.id) : [c.groupId ?? group.id];
+      const ok = await mutate(async () => {
+        try {
+          for (const gid of targets) await groupsApi.removeStudent(gid, sid);
+        } catch (e) {
+          await refresh(); // qisman bajarilgan bo'lishi mumkin — ro'yxatni yangilaymiz
+          throw e;
+        }
+        if (c.note) await studentsApi.update(sid, { comment: appendNote(commentOf(sid), `${localISO()}: ${c.note}`) });
+      }, "O'quvchi guruhdan chiqarildi");
+      if (ok) setRemoveOpen(false);
+    } finally {
+      setRemoving(false);
+    }
+  };
+
+  const handleDeleteGroup = async () => {
+    setDeletingGroup(true);
+    try {
+      if (await deleteGroup(group.id)) navigate("/groups");
+    } finally {
+      setDeletingGroup(false);
+    }
   };
 
   const handleExportExcel = () => {
-    const data = sortedStudents.map((s, i) => ({
-      "#": i + 1,
-      Name: s.name,
-      Phone: s.phone,
-      Status: s.archived ? "Archived" : s.active ? "Active" : "Frozen",
-      Balance: s.balance ?? 0,
-    }));
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Students");
-    const safeName = group.name.replace(/[^\w\s-]/g, "").trim() || "group";
-    XLSX.writeFile(wb, `${safeName}-students.xlsx`);
+    try {
+      const data = sortedStudents.map((s, i) => ({
+        "#": i + 1,
+        Name: s.name,
+        Phone: s.phone,
+        Status: s.archived ? "Archived" : s.active ? "Active" : "Frozen",
+        Balance: s.balance ?? 0,
+      }));
+      const ws = XLSX.utils.json_to_sheet(data);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Students");
+      XLSX.writeFile(wb, `${safeFileName(group.name, "group")}-students.xlsx`);
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
   };
 
   const isSelectedArchived = Boolean(selectedStudent?.archived);
   const isSelectedFrozen = selectedStudent ? !selectedStudent.active && !selectedStudent.archived : false;
 
-  const handleActivateArchived = () => {
-    if (selectedStudent) addStudentToGroup(group.id, selectedStudent.id);
-    handleCloseMenu();
-  };
+  // Menyu bandlari (rolga qarab)
+  const menuItems: Array<{ key: string; label: string; icon: ReactNode; color?: string; onClick: () => void }> = [];
+  if (selectedStudent && perms.canManage) {
+    if (isSelectedArchived) {
+      menuItems.push({ key: "activate", label: "Activate", icon: <MdPlayCircleOutline size={17} />, color: "var(--primary)", onClick: handleActivateArchived });
+    } else if (isSelectedFrozen) {
+      menuItems.push({ key: "activate", label: "Activate", icon: <MdPlayCircleOutline size={17} />, color: "var(--primary)", onClick: () => { handleCloseMenu(); setActivateOpen(true); } });
+    } else {
+      menuItems.push({ key: "freeze", label: "Make Frozen", icon: <MdAcUnit size={17} />, color: "var(--primary)", onClick: () => { handleCloseMenu(); setFreezeOpen(true); } });
+    }
+  }
+  if (selectedStudent && !isSelectedArchived) {
+    if (perms.canPay) menuItems.push({ key: "pay", label: "Add payment", icon: <MdPayment size={17} />, onClick: () => { handleCloseMenu(); setPaymentOpen(true); } });
+    if (perms.canManage) {
+      menuItems.push({ key: "note", label: "Add new note", icon: <MdFlag size={17} />, onClick: () => { handleCloseMenu(); setNoteOpen(true); } });
+      menuItems.push({ key: "move", label: "Move student to group", icon: <MdGroup size={17} />, onClick: () => { handleCloseMenu(); setMoveOpen(true); } });
+      menuItems.push({ key: "remove", label: "Remove from group", icon: <MdRemoveCircleOutline size={17} />, color: "#ef4444", onClick: () => { handleCloseMenu(); setRemoveOpen(true); } });
+    }
+    menuItems.push({ key: "reminder", label: "Reminders", icon: <MdAlarm size={17} />, onClick: () => { handleCloseMenu(); setReminderOpen(true); } });
+  }
 
-  const handleBackToTrialLesson = () => {
-    if (selectedStudent) updateStudent(selectedStudent.id, { active: false });
-    handleCloseMenu();
-  };
+  const noMarkAccess = perms.isAccountant;
 
-  const resetRemoveState = () => {
-    setRemoveDeleteMode(false);
-    setRemoveReason("");
-    setRemoveComment("");
-    setRemoveRecalculate(false);
-    setRemoveScope("current");
-  };
-
-  const handleCloseRemove = () => {
-    setRemoveOpen(false);
-    resetRemoveState();
-  };
-
-  const handleRemoveStudent = async () => {
-    if (!selectedStudent) return;
-    if (removeDeleteMode) await deleteStudents([selectedStudent.id]);
-    else await removeStudentFromGroup(group.id, selectedStudent.id);
-    setRemoveOpen(false);
-    resetRemoveState();
-  };
-
-  const otherGroups = groups.filter((g) => g.id !== group.id);
+  const leftIconBtn = (label: string, icon: ReactNode, onClick: () => void) => (
+    <Tooltip title={label} placement="left">
+      <IconButton size="small" aria-label={label} onClick={onClick} sx={{ border: "1px solid var(--border)", borderRadius: 2 }}>
+        {icon}
+      </IconButton>
+    </Tooltip>
+  );
 
   return (
     <Box sx={{ minHeight: "100%", bgcolor: "transparent" }}>
       {/* PAGE TITLE */}
-      <Stack direction="row" alignItems="center" spacing={1.5} px={3} pt={3} pb={2}>
-        <Typography
-          variant="h5" fontWeight={700}
-          sx={{ cursor: "pointer", "&:hover": { textDecoration: "underline" } }}
-          onClick={() => navigate(-1)}
-        >
+      <Stack direction="row" alignItems="center" flexWrap="wrap" columnGap={1.5} rowGap={0.5} sx={{ px: PAGE_PX, pt: { xs: 2, sm: 3 }, pb: 2 }}>
+        <IconButton size="small" aria-label="Back" onClick={() => navigate("/groups")} sx={{ color: "var(--muted)" }}>
+          <IoArrowBack size={20} />
+        </IconButton>
+        <Typography variant="h5" fontWeight={700} sx={{ fontSize: { xs: 18, sm: 24 }, wordBreak: "break-word" }}>
           {group.name}
         </Typography>
-        <Typography variant="h5" color="text.secondary">·</Typography>
-        <Typography variant="h5" fontWeight={700}>{group.course}</Typography>
-        <Typography variant="h5" color="text.secondary">·</Typography>
+        <Typography variant="h5" color="text.secondary" sx={{ fontSize: { xs: 18, sm: 24 } }}>·</Typography>
+        <Typography variant="h5" fontWeight={700} sx={{ fontSize: { xs: 18, sm: 24 } }}>{group.course}</Typography>
+        <Typography variant="h5" color="text.secondary" sx={{ fontSize: { xs: 18, sm: 24 } }}>·</Typography>
         <Typography
           variant="h5" fontWeight={700}
-          sx={{ cursor: "pointer", color: "var(--primary)", "&:hover": { textDecoration: "underline" } }}
+          sx={{ fontSize: { xs: 18, sm: 24 }, cursor: teacher ? "pointer" : "default", color: "var(--primary)", "&:hover": { textDecoration: teacher ? "underline" : "none" } }}
           onClick={() => teacher && navigate(`/teachers/${teacher.id}`)}
         >
           {group.teacher}
         </Typography>
       </Stack>
 
-      <Stack direction="row" gap={2} px={3} pb={3} alignItems="flex-start">
+      <Box
+        sx={{
+          display: "grid", gap: 2, px: PAGE_PX, pb: 3, alignItems: "start",
+          gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "300px minmax(0, 1fr)" },
+        }}
+      >
         {/* ── LEFT PANEL ── */}
-        <Paper sx={{ width: 300, flexShrink: 0, borderRadius: 3, p: 2.5 }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-            <Box>
+        <Paper sx={{ borderRadius: 3, p: 2.5, minWidth: 0 }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
+            <Box sx={{ minWidth: 0 }}>
               <Typography fontSize={14}><b>Course:</b> {group.course}</Typography>
               <Typography fontSize={14}><b>Teacher:</b> {group.teacher}</Typography>
               <Typography fontSize={14}>
-                <b>Price:</b> {group.price ? `${group.price.toLocaleString()} UZS` : "—"}
+                <b>Price:</b> {group.price ? `${group.price.toLocaleString("ru-RU")} UZS` : "—"}
               </Typography>
-              <Typography fontSize={14}><b>Time:</b> {group.days} · {group.lessonStartTime}</Typography>
+              <Typography fontSize={14}><b>Time:</b> {`${group.days} · ${group.lessonStartTime}`}</Typography>
             </Box>
 
             <Stack spacing={1}>
-              <ActionIconBtn label="Edit group" onClick={() => setEditOpen(true)}>
-                <MdEdit size={16} color="var(--primary)" />
-              </ActionIconBtn>
-              <ActionIconBtn label="Delete group" btnRef={deleteAnchorRef as any} onClick={() => setDeleteOpen((p) => !p)}>
-                <MdDelete size={16} color="#e53935" />
-              </ActionIconBtn>
-              <ActionIconBtn label="Send SMS" onClick={() => setSmsOpen(true)}>
-                <MdEmail size={16} color="#f57c00" />
-              </ActionIconBtn>
-              <ActionIconBtn label="Add student" onClick={() => setAddStudentOpen(true)}>
-                <GoPlus size={16} />
-              </ActionIconBtn>
+              {perms.canManage && leftIconBtn("Edit group", <MdEdit size={16} color="var(--primary)" />, () => setEditOpen(true))}
+              {perms.canDelete && leftIconBtn("Delete group", <MdDelete size={16} color="#e53935" />, () => setDeleteOpen(true))}
+              {perms.canManage && leftIconBtn("Send SMS", <MdEmail size={16} color="#f57c00" />, () => setSmsOpen(true))}
+              {perms.canManage && leftIconBtn("Add student", <GoPlus size={16} />, () => setAddStudentOpen(true))}
             </Stack>
           </Stack>
 
           <Divider sx={{ my: 1.5 }} />
 
-          <Typography fontSize={14}><b>Rooms:</b> {group.room}</Typography>
-          <Typography fontSize={14}><b>Room capacity:</b> {group.roomCapacity ?? 30}</Typography>
+          <Typography fontSize={14}><b>Rooms:</b> {group.room || "—"}</Typography>
+          <Typography fontSize={14}><b>Room capacity:</b> {group.roomCapacity ?? "—"}</Typography>
           <Typography fontSize={14} mt={0.5}><b>Training dates:</b></Typography>
-          <Typography fontSize={14}>{formatDate(group.startDate)} — {formatDate(group.endDate)}</Typography>
-          <Typography fontSize={12} color="text.secondary">(id: {group.id})</Typography>
+          <Typography fontSize={14}>{`${formatDate(group.startDate)} — ${formatDate(group.endDate)}`}</Typography>
+          <Typography fontSize={12} color="text.secondary">{`(id: ${group.id})`}</Typography>
 
           {group.branch && (
             <Box mt={1}>
@@ -1393,85 +695,84 @@ export const SingleGroup = () => {
           </Select>
 
           {/* Student list */}
-          <List dense disablePadding>
-            {sortedStudents.map((s, i) => {
-              const isFrozen = !s.active && !s.archived;
-              const isArchived = Boolean(s.archived);
-              return (
-                <ListItem
-                  key={`${s.id}-${isArchived ? "arch" : "active"}`}
-                  disablePadding
-                  sx={{
-                    py: 0.6,
-                    borderRadius: 1.5,
-                    cursor: "pointer",
-                    transition: "background 0.15s",
-                    opacity: isArchived ? 0.75 : 1,
-                    "&:hover": { backgroundColor: isFrozen ? "#e8f7fa" : "var(--surface-2)" },
-                  }}
-                  onMouseEnter={(e) => handleStudentMouseEnter(e, s)}
-                  onMouseLeave={handleStudentMouseLeave}
-                  onClick={() => handleGoToProfile(s.id)}
-                  secondaryAction={
-                    <IconButton
-                      size="small"
-                      onClick={(e) => { e.stopPropagation(); handleOpenMenu(e, s); }}
-                    >
-                      <BsThreeDotsVertical />
-                    </IconButton>
-                  }
-                >
-                  <Typography fontSize={12} color="text.secondary" sx={{ minWidth: 22, flexShrink: 0 }}>
-                    {i + 1}
-                  </Typography>
-                  {s.active && !isArchived && (
-                    <Box sx={{
-                      width: 8, height: 8, borderRadius: "50%",
-                      bgcolor: "#e53935",
-                      mx: 1, flexShrink: 0,
-                    }} />
-                  )}
-                  {!s.active && !isArchived && (
-                    <Box sx={{ width: 8, mx: 1, flexShrink: 0 }} />
-                  )}
-                  {isArchived && (
-                    <Box sx={{ width: 8, mx: 1, flexShrink: 0 }} />
-                  )}
-                  <ListItemText
-                    primary={
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-                        <Typography
-                          component="span"
-                          fontSize={13}
-                          fontWeight={500}
-                          sx={{
-                            display: "inline-block",
-                            px: isFrozen ? 1 : 0,
-                            py: isFrozen ? 0.35 : 0,
-                            borderRadius: isFrozen ? "6px" : 0,
-                            backgroundColor: isFrozen ? "#b8e8ef" : "transparent",
-                            color: isArchived ? "var(--muted)" : "var(--ink)",
-                            textDecoration: isArchived ? "line-through" : "none",
-                          }}
-                        >
-                          {s.name}
+          {sortedStudents.length === 0 ? (
+            <Typography fontSize={13} color="text.secondary" sx={{ py: 2, textAlign: "center" }}>No students found</Typography>
+          ) : (
+            <List dense disablePadding>
+              {sortedStudents.map((s, i) => {
+                const isFrozen = !s.active && !s.archived;
+                const isArchived = Boolean(s.archived);
+                const isDebtor = (s.balance ?? 0) < 0;
+                const hasMenu = perms.canManage || perms.canPay || !isArchived;
+                return (
+                  <ListItem
+                    key={`${s.id}-${isArchived ? "arch" : "active"}`}
+                    disablePadding
+                    sx={{
+                      py: 0.6,
+                      borderRadius: 1.5,
+                      cursor: "pointer",
+                      transition: "background 0.15s",
+                      opacity: isArchived ? 0.75 : 1,
+                      "&:hover": { backgroundColor: isFrozen ? "rgba(6,182,212,0.12)" : "var(--surface-2)" },
+                    }}
+                    onMouseEnter={(e) => handleStudentMouseEnter(e, s)}
+                    onMouseLeave={handleStudentMouseLeave}
+                    onClick={() => handleGoToProfile(s.id)}
+                    secondaryAction={hasMenu ? (
+                      <IconButton
+                        size="small"
+                        aria-label="Actions"
+                        onClick={(e) => { e.stopPropagation(); handleOpenMenu(e, s); }}
+                      >
+                        <BsThreeDotsVertical />
+                      </IconButton>
+                    ) : undefined}
+                  >
+                    <Typography fontSize={12} color="text.secondary" sx={{ minWidth: 22, flexShrink: 0 }}>
+                      {i + 1}
+                    </Typography>
+                    {/* Qizil nuqta — qarzdor o'quvchi */}
+                    <Box
+                      title={isDebtor && !isArchived ? "Debtor" : undefined}
+                      sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: isDebtor && !isArchived ? "#e53935" : "transparent", mx: 1, flexShrink: 0 }}
+                    />
+                    <ListItemText
+                      primary={
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                          <Typography
+                            component="span"
+                            fontSize={13}
+                            fontWeight={500}
+                            sx={{
+                              display: "inline-block",
+                              px: isFrozen ? 1 : 0,
+                              py: isFrozen ? 0.35 : 0,
+                              borderRadius: isFrozen ? "6px" : 0,
+                              backgroundColor: isFrozen ? "rgba(6,182,212,0.22)" : "transparent",
+                              color: isArchived ? "var(--muted)" : "var(--ink)",
+                              textDecoration: isArchived ? "line-through" : "none",
+                            }}
+                          >
+                            {s.name}
+                          </Typography>
+                          {isArchived && (
+                            <Chip label="Archived" size="small" sx={{ height: 20, fontSize: 10 }} />
+                          )}
+                        </Box>
+                      }
+                      secondary={
+                        <Typography fontSize={12} color="text.secondary" component="span" display="block">
+                          {s.phone}
                         </Typography>
-                        {isArchived && (
-                          <Chip label="Archived" size="small" sx={{ height: 20, fontSize: 10 }} />
-                        )}
-                      </Box>
-                    }
-                    secondary={
-                      <Typography fontSize={12} color="text.secondary" component="span" display="block">
-                        {s.phone}
-                      </Typography>
-                    }
-                    sx={{ my: 0 }}
-                  />
-                </ListItem>
-              );
-            })}
-          </List>
+                      }
+                      sx={{ my: 0, pr: 3 }}
+                    />
+                  </ListItem>
+                );
+              })}
+            </List>
+          )}
 
           <Box sx={{ mt: 2, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1.5 }}>
             {archivedCount > 0 && (
@@ -1479,65 +780,41 @@ export const SingleGroup = () => {
                 variant="contained"
                 size="small"
                 onClick={() => setShowArchived((p) => !p)}
-                sx={{
-                  borderRadius: 999,
-                  textTransform: "none",
-                  fontSize: 12,
-                  fontWeight: 600,
-                  bgcolor: "var(--primary)",
-                  px: 2,
-                  py: 0.6,
-                  boxShadow: "none",
-                  "&:hover": { bgcolor: "var(--primary-dark)", boxShadow: "none" },
-                }}
+                sx={{ borderRadius: 999, textTransform: "none", fontSize: 12, fontWeight: 600, px: 2, py: 0.6, boxShadow: "none" }}
               >
                 {showArchived ? "Hide archived students" : "Show archived students"}
               </Button>
             )}
-            <IconButton
-              onClick={handleExportExcel}
-              title="Export to excel"
-              sx={{
-                border: "2px solid #43a047",
-                color: "#43a047",
-                width: 44,
-                height: 44,
-                "&:hover": { bgcolor: "#e8f5e9", borderColor: "#2e7d32", color: "#2e7d32" },
-              }}
-            >
-              <MdDownload size={22} />
-            </IconButton>
+            <Tooltip title="Export to Excel">
+              <span>
+                <IconButton
+                  onClick={handleExportExcel}
+                  aria-label="Export to Excel"
+                  disabled={sortedStudents.length === 0}
+                  sx={{
+                    border: "2px solid #43a047",
+                    color: "#43a047",
+                    width: 44,
+                    height: 44,
+                    "&:hover": { bgcolor: "rgba(67,160,71,0.12)", borderColor: "#2e7d32", color: "#2e7d32" },
+                  }}
+                >
+                  <MdDownload size={22} />
+                </IconButton>
+              </span>
+            </Tooltip>
           </Box>
         </Paper>
 
         {/* ── RIGHT PANEL ── */}
-        <Box sx={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
-          <Stack direction="row" justifyContent="flex-end" alignItems="center" spacing={1} mb={1}>
-            <Typography fontSize={13} color={showCoins ? "primary" : "text.secondary"}>Show coins</Typography>
-            <Box
-              onClick={() => setShowCoins((p) => !p)}
-              sx={{
-                width: 40, height: 22, borderRadius: 11,
-                bgcolor: showCoins ? "primary.main" : "var(--border)",
-                cursor: "pointer", position: "relative", transition: "0.2s",
-              }}
-            >
-              <Box sx={{
-                position: "absolute", top: 3,
-                left: showCoins ? 20 : 3,
-                width: 16, height: 16,
-                borderRadius: "50%", bgcolor: "var(--surface)", transition: "0.2s",
-              }} />
-            </Box>
-            <Typography fontSize={13} color={!showCoins ? "primary" : "text.secondary"}>Hide coins</Typography>
-          </Stack>
-
-          <Paper sx={{ borderRadius: 3, overflow: "visible" }}>
+        <Box sx={{ minWidth: 0 }}>
+          <Paper sx={{ borderRadius: 3, overflow: "hidden" }}>
             <Tabs
               value={tabIndex}
               onChange={(_, v) => setTabIndex(v)}
               variant="scrollable"
               scrollButtons="auto"
+              allowScrollButtonsMobile
               sx={{
                 borderBottom: "1px solid var(--border)",
                 "& .MuiTab-root": { fontSize: 13, textTransform: "none", minWidth: "auto", px: 2 },
@@ -1545,24 +822,24 @@ export const SingleGroup = () => {
             >
               {TABS.map((tab) => <Tab key={tab} label={tab} />)}
             </Tabs>
-            <Box sx={{ p: 3, maxHeight: "calc(100vh - 220px)", overflowY: "auto", overflowX: "visible" }}>
-              {tabIndex === 0 && <Attendance students={students.filter((s) => !s.archived)} groupId={group.id} />}
-              {tabIndex === 1 && <Grade students={students.filter((s) => !s.archived)} groupId={group.id} />}
+            <Box sx={{ p: { xs: 1.5, sm: 3 }, maxHeight: { md: "calc(100vh - 220px)" }, overflowY: { md: "auto" } }}>
+              {tabIndex === 0 && (noMarkAccess
+                ? <EmptyState title="Bu amal uchun ruxsat yo'q" />
+                : <Attendance key={group.id} students={activeStudents} groupId={group.id} days={group.days} />)}
+              {tabIndex === 1 && (noMarkAccess
+                ? <EmptyState title="Bu amal uchun ruxsat yo'q" />
+                : <Grade key={group.id} students={activeStudents} groupId={group.id} />)}
               {tabIndex === 2 && <OnlineLessons />}
-              {tabIndex === 3 && <DiscountPrices students={students} />}
+              {tabIndex === 3 && <DiscountPrices key={group.id} students={students} groupId={group.id} />}
               {tabIndex === 4 && <Exams />}
               {tabIndex === 5 && (
-                <History
-                  groupId={group.id}
-                  groupName={group.name}
-                  students={students}
-                />
+                <History groupId={group.id} groupName={group.name} students={students} />
               )}
-              {tabIndex === 6 && <Comments />}
+              {tabIndex === 6 && <Comments key={group.id} groupId={group.id} />}
             </Box>
           </Paper>
         </Box>
-      </Stack>
+      </Box>
 
       {/* ══ STUDENT HOVER CARD ══ */}
       <div onMouseEnter={handleHoverCardMouseEnter} onMouseLeave={handleHoverCardMouseLeave}>
@@ -1576,307 +853,123 @@ export const SingleGroup = () => {
         />
       </div>
 
-      {/* ══ STUDENT DOT MENU ══ (rasmdagicha) */}
+      {/* ══ STUDENT DOT MENU ══ */}
       <Menu
         anchorEl={menuAnchor}
-        open={Boolean(menuAnchor)}
+        open={Boolean(menuAnchor) && menuItems.length > 0}
         onClose={handleCloseMenu}
-        PaperProps={{
-          sx: {
-            borderRadius: 2,
-            minWidth: 220,
-            boxShadow: "0 4px 20px rgba(0,0,0,0.12)",
-            border: "1px solid var(--border)",
-          },
-        }}
+        PaperProps={{ sx: { borderRadius: 2, minWidth: 220 } }}
       >
-        {isSelectedArchived ? (
-          <>
-            <MenuItem
-              onClick={handleActivateArchived}
-              sx={{ fontSize: 13, gap: 1.5, py: 1.2, color: "var(--ink)" }}
-            >
-              <MdPlayCircleOutline size={17} color="var(--ink)" />
-              Activate
-            </MenuItem>
-            <MenuItem
-              onClick={handleBackToTrialLesson}
-              sx={{ fontSize: 13, gap: 1.5, py: 1.2, color: "var(--ink)" }}
-            >
-              <MdAlarm size={16} color="var(--text)" />
-              Back to trial lesson
-            </MenuItem>
-          </>
-        ) : isSelectedFrozen ? (
+        {menuItems.map((item, i) => [
+          i > 0 ? <Divider key={`d-${item.key}`} sx={{ my: 0.5 }} /> : null,
           <MenuItem
-            onClick={() => { handleCloseMenu(); setActivateOpen(true); }}
-            sx={{ fontSize: 13, gap: 1.5, py: 1.2, color: "var(--primary)" }}
+            key={item.key}
+            onClick={item.onClick}
+            sx={{ fontSize: 13, gap: 1.5, py: 1.2, color: item.color ?? "var(--text)", "& svg": { color: item.color ?? "var(--muted)" } }}
           >
-            <MdPlayCircleOutline size={17} color="var(--primary)" />
-            Activate
-          </MenuItem>
-        ) : (
-          <MenuItem
-            onClick={() => { handleCloseMenu(); setFreezeOpen(true); }}
-            sx={{ fontSize: 13, gap: 1.5, py: 1.2, color: "var(--primary)" }}
-          >
-            <MdAcUnit size={17} color="var(--primary)" />
-            Make Frozen
-          </MenuItem>
-        )}
-
-        {!isSelectedArchived && <Divider sx={{ my: 0.5 }} />}
-
-        {!isSelectedArchived && (
-          <MenuItem
-            onClick={() => { handleCloseMenu(); setPaymentOpen(true); }}
-            sx={{ fontSize: 13, gap: 1.5, py: 1.2, color: "var(--text)" }}
-          >
-            <MdPayment size={17} color="var(--muted)" />
-            Add payment
-          </MenuItem>
-        )}
-
-        {!isSelectedArchived && <Divider sx={{ my: 0.5 }} />}
-
-        {!isSelectedArchived && (
-          <MenuItem
-            onClick={() => { handleCloseMenu(); setNoteOpen(true); }}
-            sx={{ fontSize: 13, gap: 1.5, py: 1.2, color: "var(--text)" }}
-          >
-            <MdFlag size={17} color="var(--muted)" />
-            Add new note
-          </MenuItem>
-        )}
-
-        {!isSelectedArchived && <Divider sx={{ my: 0.5 }} />}
-
-        {!isSelectedArchived && (
-          <MenuItem
-            onClick={() => { handleCloseMenu(); setMoveOpen(true); }}
-            sx={{ fontSize: 13, gap: 1.5, py: 1.2, color: "var(--text)" }}
-          >
-            <MdGroup size={17} color="var(--muted)" />
-            Move student to group
-          </MenuItem>
-        )}
-
-        {!isSelectedArchived && <Divider sx={{ my: 0.5 }} />}
-
-        {!isSelectedArchived && (
-          <MenuItem
-            onClick={() => { handleCloseMenu(); setRemoveOpen(true); }}
-            sx={{ fontSize: 13, gap: 1.5, py: 1.2, color: "#ef4444" }}
-          >
-            <MdRemoveCircleOutline size={17} color="#ef4444" />
-            Remove from group
-          </MenuItem>
-        )}
-
-        {!isSelectedArchived && <Divider sx={{ my: 0.5 }} />}
-
-        {!isSelectedArchived && (
-          <MenuItem
-            onClick={() => { handleCloseMenu(); setReminderOpen(true); }}
-            sx={{ fontSize: 13, gap: 1.5, py: 1.2, color: "var(--text)" }}
-          >
-            <MdAlarm size={17} color="var(--muted)" />
-            Reminders
-          </MenuItem>
-        )}
+            {item.icon}
+            {item.label}
+          </MenuItem>,
+        ])}
       </Menu>
 
-      {/* ══ FREEZE MODAL ══ */}
-      <FreezeModal
+      {/* ══ FREEZE / ACTIVATE ══ */}
+      <FreezeDialog
         open={freezeOpen}
         onClose={() => setFreezeOpen(false)}
-        student={selectedStudent}
+        studentName={selectedStudent?.name ?? ""}
         onConfirm={handleFreezeConfirm}
       />
 
-      <ActivateModal
+      <ConfirmDialog
         open={activateOpen}
+        title="Activate"
+        danger={false}
+        confirmLabel="Activate"
         onClose={() => setActivateOpen(false)}
-        onConfirm={handleActivateConfirm}
-      />
+        onConfirm={() => void handleActivateConfirm()}
+      >
+        {selectedStudent?.name}
+        <Box component="div" sx={{ mt: 0.5 }}>The student will become active again in all groups.</Box>
+      </ConfirmDialog>
 
       {/* ══ EDIT GROUP DRAWER ══ */}
-      <EditGroupDrawer group={group} open={editOpen} onClose={() => setEditOpen(false)} />
+      {perms.canManage && (
+        <GroupFormDrawer open={editOpen} group={group} onClose={() => setEditOpen(false)} />
+      )}
 
-      {/* ══ DELETE DROPDOWN ══ */}
-      <DeleteDropdown
+      {/* ══ DELETE GROUP ══ */}
+      <ConfirmDialog
         open={deleteOpen}
+        title="Delete Group"
+        busy={deletingGroup}
         onClose={() => setDeleteOpen(false)}
-        anchorRef={deleteAnchorRef as any}
-        groupName={group.name}
-        onConfirm={async () => {
-          setDeleteOpen(false);
-          if (await deleteGroup(group.id)) navigate("/groups");
-        }}
-      />
+        onConfirm={() => void handleDeleteGroup()}
+      >
+        <Box component="strong" sx={{ display: "block", color: "var(--ink)", mb: 0.5 }}>{group.name}</Box>
+        Are you sure you want to delete this group? This action cannot be undone.
+      </ConfirmDialog>
 
-      {/* ══ SMS DRAWER ══ */}
-      <SmsDrawer open={smsOpen} onClose={() => setSmsOpen(false)} studentCount={students.length} />
+      {/* ══ SMS ══ */}
+      <SendSmsModal
+        open={smsOpen}
+        onClose={() => setSmsOpen(false)}
+        selectedCount={activeStudents.length}
+        recipientLabel="student"
+      />
 
       {/* ══ ADD STUDENT DRAWER ══ */}
       <AddStudentDrawer
         open={addStudentOpen}
         onClose={() => setAddStudentOpen(false)}
         onAdd={(s) => addStudentToGroup(group.id, s.id)}
+        excludeIds={excludeIds}
+        capacity={group.roomCapacity}
+        enrolledCount={activeStudents.length}
       />
 
-      {/* ══ ADD NOTE MODAL (top) ══ */}
-      <AddNoteModal open={noteOpen} onClose={() => setNoteOpen(false)} student={selectedStudent} />
-
-      {/* ══ REMINDER DRAWER ══ */}
-      <ReminderDrawer open={reminderOpen} onClose={() => setReminderOpen(false)} student={selectedStudent} />
-
-      {/* ══ ADD PAYMENT DRAWER (right) ══ */}
-      <AddPaymentDrawer
-        open={paymentOpen}
-        onClose={() => setPaymentOpen(false)}
-        student={selectedStudent}
+      {/* ══ NOTE / REMINDER / PAYMENT ══ */}
+      <NoteDialog
+        open={noteOpen}
+        onClose={() => setNoteOpen(false)}
+        studentName={selectedStudent?.name ?? ""}
+        onSave={handleSaveNote}
       />
 
-      {/* ══ MOVE DIALOG ══ */}
-      {moveOpen && (
-        <div
-          style={{ position: "fixed", inset: 0, zIndex: 1300, background: "rgba(0,0,0,0.25)", display: "flex", alignItems: "center", justifyContent: "center" }}
-          onClick={() => setMoveOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{ background: "var(--surface)", borderRadius: 12, padding: 24, width: 360, display: "flex", flexDirection: "column", gap: 14 }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: 16, fontWeight: 600 }}>Move — {selectedStudent?.name}</span>
-              <MdClose size={18} style={{ cursor: "pointer", color: "var(--muted)" }} onClick={() => setMoveOpen(false)} />
-            </div>
-            <select style={inputStyle} value={moveTarget} onChange={(e) => setMoveTarget(e.target.value)}>
-              <option value="">Select group</option>
-              {otherGroups.map((g) => (
-                <option key={g.id} value={g.id}>{g.name}</option>
-              ))}
-            </select>
-            <div style={{ display: "flex", gap: 10 }}>
-              <button
-                style={submitBtn}
-                onClick={async () => {
-                  if (!selectedStudent || !moveTarget) return;
-                  const ok = (await addStudentToGroup(Number(moveTarget), selectedStudent.id))
-                    && (await removeStudentFromGroup(group.id, selectedStudent.id));
-                  if (ok) { setMoveOpen(false); setMoveTarget(""); }
-                }}
-              >
-                Move
-              </button>
-              <button style={cancelBtn} onClick={() => setMoveOpen(false)}>Cancel</button>
-            </div>
-          </div>
-        </div>
+      <ReminderDrawer
+        open={reminderOpen}
+        onClose={() => setReminderOpen(false)}
+        student={selectedStudent ? { id: selectedStudent.id, name: selectedStudent.name } : null}
+        groupId={group.id}
+      />
+
+      {perms.canPay && (
+        <PaymentDrawer
+          open={paymentOpen}
+          onClose={() => setPaymentOpen(false)}
+          student={selectedStudent ? { id: selectedStudent.id, name: selectedStudent.name, balance: selectedStudent.balance ?? 0 } : null}
+          groupsLabel={group.name}
+        />
       )}
 
-      {/* ══ REMOVE CONFIRM ══ */}
-      {removeOpen && (
-        <div
-          style={{ position: "fixed", inset: 0, zIndex: 1300, background: "rgba(0,0,0,0.25)", display: "flex", alignItems: "center", justifyContent: "center" }}
-          onClick={handleCloseRemove}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{ background: "var(--surface)", borderRadius: 12, width: 600, maxWidth: "95vw", overflow: "hidden" }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "20px 24px", borderBottom: "1px solid var(--border)" }}>
-              <span style={{ fontSize: 16, fontWeight: 500, color: "var(--ink)" }}>Do you realy want to delete it?</span>
-              <MdClose size={22} style={{ cursor: "pointer", color: "var(--muted)" }} onClick={handleCloseRemove} />
-            </div>
-            <div style={{ padding: "22px 34px 30px" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, marginBottom: 22 }}>
-                <span style={{ fontSize: 14, color: removeDeleteMode ? "var(--muted)" : "#5f9bb8" }}>Remove from group</span>
-                <Switch
-                  checked={removeDeleteMode}
-                  onChange={(e) => setRemoveDeleteMode(e.target.checked)}
-                  sx={{
-                    "& .MuiSwitch-switchBase.Mui-checked": { color: "#3d87ad" },
-                    "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": { backgroundColor: "#3d87ad" },
-                  }}
-                />
-                <span style={{ fontSize: 14, color: removeDeleteMode ? "#2f2f2f" : "var(--muted)" }}>Delete student</span>
-              </div>
+      {/* ══ MOVE / REMOVE ══ */}
+      <MoveDialog
+        open={moveOpen}
+        onClose={() => setMoveOpen(false)}
+        studentName={selectedStudent?.name ?? ""}
+        targets={moveTargets}
+        onConfirm={handleMove}
+      />
 
-              <div style={{ marginBottom: 14 }}>
-                <select
-                  style={{ ...inputStyle, height: 48, color: removeReason ? "var(--ink)" : "var(--muted)", fontSize: 14 }}
-                  value={removeReason}
-                  onChange={(e) => setRemoveReason(e.target.value as RemoveReason)}
-                >
-                  <option value="">Reasons for removal</option>
-                  <option value="No attendance">No attendance</option>
-                  <option value="Discipline problem">Discipline problem</option>
-                  <option value="Moved to another center">Moved to another center</option>
-                  <option value="Parent request">Parent request</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
-
-              <div style={{ marginBottom: 14 }}>
-                <textarea
-                  style={{ ...inputStyle, minHeight: 70, resize: "vertical", fontSize: 14, color: "var(--text)" }}
-                  value={removeComment}
-                  onChange={(e) => setRemoveComment(e.target.value)}
-                  placeholder="Comment"
-                />
-              </div>
-
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    checked={removeRecalculate}
-                    onChange={(e) => setRemoveRecalculate(e.target.checked)}
-                    size="small"
-                  />
-                }
-                label={<span style={{ fontSize: 14, color: "var(--text)" }}>Recalculate the balance</span>}
-                sx={{ m: 0, mb: 1.2 }}
-              />
-
-              <FormControl component="fieldset" sx={{ mb: 3 }}>
-                <RadioGroup
-                  row
-                  value={removeScope}
-                  onChange={(e) => setRemoveScope(e.target.value as "current" | "all")}
-                  sx={{ gap: 2 }}
-                >
-                  <FormControlLabel value="current" control={<Radio size="small" />} label={<span style={{ fontSize: 14 }}>Current group</span>} />
-                  <FormControlLabel value="all" control={<Radio size="small" />} label={<span style={{ fontSize: 14 }}>All groups</span>} />
-                </RadioGroup>
-              </FormControl>
-
-              <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 26 }}>
-                <button
-                  style={{
-                    ...submitBtn,
-                    background: "#d93f4f",
-                    borderRadius: 999,
-                    padding: "12px 34px",
-                    fontSize: 15,
-                    boxShadow: "0 3px 8px rgba(217,63,79,0.35)",
-                  }}
-                  onClick={handleRemoveStudent}
-                >
-                  Yes
-                </button>
-                <button
-                  style={{ ...cancelBtn, border: "none", color: "var(--muted)", fontSize: 15, padding: "0 8px" }}
-                  onClick={handleCloseRemove}
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <RemoveStudentDialog
+        open={removeOpen}
+        onClose={() => setRemoveOpen(false)}
+        studentName={selectedStudent?.name ?? ""}
+        groups={studentGroups}
+        defaultGroupId={group.id}
+        busy={removing}
+        onConfirm={(c) => void handleRemoveConfirm(c)}
+      />
     </Box>
   );
 };

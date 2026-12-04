@@ -1,55 +1,64 @@
-// src/pages/teachers/Teachers.tsx
+// src/pages/Teachers/Teachers.tsx
 
+import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
-  Drawer,
+  Alert,
   Box,
-  Typography,
   Button,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  Drawer,
   FormControlLabel,
+  FormHelperText,
   IconButton,
-  InputBase,
-  Paper,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableRow,
-  TextField,
+  InputAdornment,
   Menu,
   MenuItem,
   Radio,
   RadioGroup,
-  FormControl,
-  InputAdornment,
-  Collapse,
+  TextField,
+  Tooltip,
+  Typography,
 } from "@mui/material";
 import { IoSearchOutline } from "react-icons/io5";
 import { GoPlus } from "react-icons/go";
 import { BsThreeDotsVertical } from "react-icons/bs";
-import { MdDownload, MdCalendarToday, MdClose } from "react-icons/md";
-import { useState, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { MdClose, MdDownload } from "react-icons/md";
+import { phoneDigits } from "../../api";
+import { useAuth } from "../../Context/AuthContext";
 import { useBranch } from "../../Context/BranchContext";
 import { useData } from "../../Context/DataContext";
+import type { Teacher } from "../../types/crm";
 
-const EMPTY_FORM = {
+interface TeacherFormState {
+  fullName: string;
+  phone: string;
+  telegram: string;
+  percent: string;
+  dob: string;
+  gender: string;
+  branch: string;
+  password: string;
+}
+
+const EMPTY_FORM: TeacherFormState = {
   fullName: "",
-  telegram: "",
   phone: "",
-  password: "",
+  telegram: "",
   percent: "",
   dob: "",
   gender: "",
   branch: "",
-  photo: null as File | null,
+  password: "",
 };
 
-/* shared input style */
+type FormErrors = Partial<Record<keyof TeacherFormState, string>>;
+
+/* shared input style (dark/light uchun faqat CSS o'zgaruvchilar) */
 const inputSx = {
   "& .MuiOutlinedInput-root": {
     borderRadius: "10px",
@@ -61,215 +70,350 @@ const inputSx = {
   "& .MuiInputBase-input": { fontSize: 14 },
 };
 
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+const Field = ({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) => (
+  <Box>
+    <Typography fontSize={13} fontWeight={500} color="var(--text)" mb={0.8}>
+      {label}
+    </Typography>
+    {children}
+    {error && <FormHelperText error sx={{ mx: 0 }}>{error}</FormHelperText>}
+  </Box>
+);
+
 export const Teachers = () => {
   const navigate = useNavigate();
-  const { teachers: branchTeachers, branchLabel } = useBranch();
-  const { branches, createTeacher, updateTeacher, deleteTeacher } = useData();
+  const { user } = useAuth();
+  const { teachers, branchLabel } = useBranch();
+  const { branches, createTeacher, updateTeacher, deleteTeacher, loading, loadError, refresh } = useData();
+
+  // Mock/real API bilan bir xil ruxsatlar: qo'shish/tahrirlash — ceo, admin, manager; o'chirish — ceo, admin
+  const role = user?.role;
+  const canManage = role === "ceo" || role === "admin" || role === "manager";
+  const canDelete = role === "ceo" || role === "admin";
+
+  const [search, setSearch] = useState("");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editing, setEditing] = useState<Teacher | null>(null);
+  const [form, setForm] = useState<TeacherFormState>(EMPTY_FORM);
+  const [errors, setErrors] = useState<FormErrors>({});
   const [saving, setSaving] = useState(false);
+  const [menu, setMenu] = useState<{ anchor: HTMLElement; teacher: Teacher } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Teacher | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const [searchValue, setSearchValue]             = useState("");
-  const [open, setOpen]                           = useState(false);
-  const [isEdit, setIsEdit]                       = useState(false);
-  const [anchorEl, setAnchorEl]                   = useState<null | HTMLElement>(null);
-  const [selectedTeacherId, setSelectedTeacherId] = useState<number | null>(null);
-  const [form, setForm]                           = useState(EMPTY_FORM);
-  const [deleteOpen, setDeleteOpen]               = useState(false);
-  const [showPassword, setShowPassword]           = useState(false);
-  const [photoPreview, setPhotoPreview]           = useState<string | null>(null);
-  const fileInputRef                              = useRef<HTMLInputElement>(null);
-  const [, setErrors]                       = useState<Record<string, string>>({});
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return teachers;
+    const digits = q.replace(/\D/g, "");
+    return teachers.filter(
+      (t) => t.fullName.toLowerCase().includes(q) || (digits.length > 0 && phoneDigits(t.phone).includes(digits)),
+    );
+  }, [teachers, search]);
 
-  const openMenu    = Boolean(anchorEl);
-  const allTeachers = branchTeachers;
-
-  const filteredTeachers = allTeachers.filter((t) =>
-    t.fullName.toLowerCase().includes(searchValue.toLowerCase())
-  );
-
-  /* ── menu ── */
-  const handleMenuOpen  = (e: React.MouseEvent<HTMLElement>, id: number) => { e.stopPropagation(); setAnchorEl(e.currentTarget); setSelectedTeacherId(id); };
-  const handleCloseMenu = () => setAnchorEl(null);
-
-  /* ── open drawer ── */
-  const openAdd = () => {
-    setIsEdit(false);
-    setSelectedTeacherId(null);
-    setForm(EMPTY_FORM);
-    setPhotoPreview(null);
-    setShowPassword(false);
-    setErrors({});
-    setOpen(true);
-  };
-
-  const openEditDrawer = () => {
-    const t = allTeachers.find((t) => t.id === selectedTeacherId);
-    if (t) {
-      setIsEdit(true);
-      setForm({ fullName: t.fullName, telegram: t.telegram || "", phone: t.phone,
-        password: "", percent: t.percent || "", dob: t.dob || "",
-        gender: t.gender || "", branch: t.branch || "", photo: null });
-      setPhotoPreview(null);
-      setShowPassword(false);
-      setOpen(true);
-      setErrors({});
-    }
-    handleCloseMenu();
-  };
-
-  /* ── form ── */
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value } = e.target;
+  /* ── drawer ── */
+  const setField = (name: keyof TeacherFormState, value: string) => {
     setForm((prev) => ({ ...prev, [name]: value }));
+    if (errors[name]) setErrors((prev) => ({ ...prev, [name]: undefined }));
   };
 
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) { setForm((prev) => ({ ...prev, photo: file })); setPhotoPreview(URL.createObjectURL(file)); }
+  const openAdd = () => {
+    setEditing(null);
+    setForm(EMPTY_FORM);
+    setErrors({});
+    setDrawerOpen(true);
   };
 
-  /* ── validate ── */
+  const openEdit = (t: Teacher) => {
+    setEditing(t);
+    setForm({
+      fullName: t.fullName,
+      phone: t.phone,
+      telegram: t.telegram ?? "",
+      percent: t.percent ?? "",
+      dob: t.dob ?? "",
+      gender: t.gender ?? "",
+      branch: t.branch ?? "",
+      password: "",
+    });
+    setErrors({});
+    setDrawerOpen(true);
+  };
+
+  const closeDrawer = () => {
+    if (!saving) setDrawerOpen(false);
+  };
+
   const validate = () => {
-    const e: Record<string, string> = {};
-    if (!form.phone.trim())    e.phone    = "Phone is required";
-    if (!form.fullName.trim()) e.fullName = "Name is required";
-    if (!form.dob)             e.dob      = "Date of birth is required";
-    if (!form.gender)          e.gender   = "Gender is required";
+    const e: FormErrors = {};
+    if (form.fullName.trim().length < 2) e.fullName = "Name must be at least 2 characters";
+    if (phoneDigits(form.phone).length !== 9) e.phone = "Phone number must have 9 digits";
+    if (form.percent !== "") {
+      const n = Number(form.percent);
+      if (!Number.isFinite(n) || n < 0 || n > 100) e.percent = "Percent must be between 0 and 100";
+    }
+    if (form.password && form.password.length < 4) e.password = "Password must be at least 4 characters";
     setErrors(e);
     return Object.keys(e).length === 0;
   };
 
-  /* ── submit ── */
   const handleSubmit = async () => {
-    if (!validate()) return;
+    if (saving || !validate()) return;
     setSaving(true);
     const payload = {
-      fullName: form.fullName, phone: form.phone, telegram: form.telegram,
-      password: form.password, percent: form.percent, dob: form.dob,
-      gender: form.gender, branch: form.branch,
+      fullName: form.fullName,
+      phone: form.phone,
+      telegram: form.telegram,
+      percent: form.percent,
+      dob: form.dob,
+      gender: form.gender,
+      branch: form.branch,
+      password: form.password,
     };
-    const ok = isEdit && selectedTeacherId
-      ? await updateTeacher(selectedTeacherId, payload)
-      : await createTeacher(payload);
+    const ok = editing ? await updateTeacher(editing.id, payload) : await createTeacher(payload);
     setSaving(false);
-    if (!ok) return;
-    setErrors({});
+    if (!ok) return; // xato toast bilan ko'rsatilgan — forma ochiq qoladi
+    setDrawerOpen(false);
+    setEditing(null);
     setForm(EMPTY_FORM);
-    setOpen(false);
-    setSelectedTeacherId(null);
   };
 
   /* ── delete ── */
-  const handleDelete     = () => { setDeleteOpen(true); handleCloseMenu(); };
-  const handleConfirmDel = async () => { if (selectedTeacherId) await deleteTeacher(selectedTeacherId); setDeleteOpen(false); setSelectedTeacherId(null); };
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    const ok = await deleteTeacher(deleteTarget.id);
+    setDeleting(false);
+    if (ok) setDeleteTarget(null);
+  };
 
   /* ════════════════════════════════════════════════════════ */
   return (
-    <div style={{ padding: "20px" }}>
-
+    <div className="mx-auto w-full max-w-[1400px] p-4 sm:p-5">
       {/* Header */}
-      <Stack direction="row" alignItems="center" justifyContent="space-between" mb={2}>
-        <Stack direction="row" alignItems="baseline" spacing={1}>
-          <span style={{ fontSize: 22, fontWeight: 500 }}>Teachers</span>
-          <span style={{ fontSize: 14, color: "var(--muted)" }}>{branchLabel} — {filteredTeachers.length} ta</span>
-        </Stack>
-        <Stack direction="row" spacing={1}>
-          <Button variant="contained" startIcon={<GoPlus />} onClick={openAdd}
-            sx={{ borderRadius: "20px", background: "var(--primary)", boxShadow: "none", textTransform: "none", fontWeight: 500, px: 3 }}>
-            ADD NEW
-          </Button>
-          <Button variant="outlined" startIcon={<MdDownload />}
-            sx={{ borderRadius: "20px", textTransform: "none", color: "inherit", borderColor: "var(--border-strong)" }}>
-            Import
-          </Button>
-        </Stack>
-      </Stack>
-
-      {/* Alert */}
-      <div style={{ background: "#f0f9f4", border: "1px solid #b6dfc8", borderRadius: 8,
-        padding: "10px 14px", display: "flex", alignItems: "center", gap: 10, marginBottom: 20 }}>
-        <div style={{ width: 22, height: 22, borderRadius: "50%", background: "#1d9e75",
-          display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: "#fff", fontSize: 13 }}>✓</div>
-        <div>
-          <div style={{ fontSize: 13, fontWeight: 600, color: "#0f6e56" }}>Attention!</div>
-          <div style={{ fontSize: 12, color: "#1d9e75" }}>CEO profiles can link teachers to other branches.</div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="m-0 text-[22px] font-medium text-ink">Teachers</h1>
+          <span className="text-sm text-muted">
+            <span>{branchLabel}</span> <span>—</span> <span>{`${filtered.length} teachers`}</span>
+          </span>
         </div>
+        {canManage && (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="contained"
+              startIcon={<GoPlus />}
+              onClick={openAdd}
+              sx={{ borderRadius: "20px", bgcolor: "var(--primary)", boxShadow: "none", textTransform: "none", fontWeight: 500, px: 3, "&:hover": { bgcolor: "var(--primary-dark)", boxShadow: "none" } }}
+            >
+              Add new
+            </Button>
+            <Tooltip title="Coming soon" arrow>
+              <span>
+                <Button
+                  variant="outlined"
+                  disabled
+                  startIcon={<MdDownload />}
+                  sx={{ borderRadius: "20px", textTransform: "none", color: "var(--text)", borderColor: "var(--border-strong)" }}
+                >
+                  Import
+                </Button>
+              </span>
+            </Tooltip>
+          </div>
+        )}
       </div>
 
+      {/* Info */}
+      {role === "ceo" && (
+        <div className="mb-5 flex items-start gap-3 rounded-lg border border-line bg-surface px-3.5 py-2.5">
+          <div
+            className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[13px] text-white"
+            style={{ background: "var(--primary)" }}
+            aria-hidden
+          >
+            ✓
+          </div>
+          <div>
+            <div className="text-[13px] font-semibold text-ink">Attention!</div>
+            <div className="text-xs text-muted">CEO profiles can link teachers to other branches.</div>
+          </div>
+        </div>
+      )}
+
       {/* Search */}
-      <Stack direction="row" sx={{ pb: 2 }}>
-        <Paper sx={{ p: "2px 4px", display: "flex", alignItems: "center", width: 320, boxShadow: "none", border: "1px solid var(--border)" }}>
-          <InputBase value={searchValue} onChange={(e) => setSearchValue(e.target.value)} sx={{ ml: 1, flex: 1 }} placeholder="Search Teacher" />
-          <IconButton sx={{ p: "8px" }}><IoSearchOutline size={18} /></IconButton>
-        </Paper>
-      </Stack>
+      <div className="mb-4 w-full sm:max-w-[360px]">
+        <TextField
+          fullWidth
+          size="small"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search Teacher"
+          sx={inputSx}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <IoSearchOutline size={18} color="var(--muted)" />
+              </InputAdornment>
+            ),
+            endAdornment: search ? (
+              <InputAdornment position="end">
+                <IconButton size="small" aria-label="Clear" onClick={() => setSearch("")}>
+                  <MdClose size={16} />
+                </IconButton>
+              </InputAdornment>
+            ) : undefined,
+          }}
+        />
+      </div>
 
-      {/* Table */}
-      <TableContainer sx={{ borderRadius: "10px", border: "1px solid var(--border)" }}>
-        <Table sx={{ bgcolor: "var(--surface)" }}>
-          <TableBody sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", padding: "12px" }}>
-            {filteredTeachers.map((t, index) => (
-              <TableRow key={t.id} onClick={() => navigate(`/teachers/${t.id}`)}
-                sx={{ display: "flex", justifyContent: "space-between", alignItems: "center",
-                  border: "1px solid var(--border)", borderRadius: "10px", cursor: "pointer",
-                  "&:hover": { bgcolor: "var(--surface-2)" }, "& td": { border: 0 } }}>
-                <TableCell sx={{ color: "var(--muted)", fontSize: 14, minWidth: 28, py: 1.8 }}>{index + 1}</TableCell>
-                <TableCell sx={{ fontWeight: 500, fontSize: 14, flex: 1, py: 1.8 }}>{t.fullName}</TableCell>
-                <TableCell sx={{ color: "var(--primary)", fontSize: 14, minWidth: 110, textAlign: "center", py: 1.8 }}>{t.phone}</TableCell>
-                <TableCell sx={{ fontSize: 14, color: "var(--muted)", minWidth: 80, textAlign: "center", py: 1.8 }}>{t.groups.length} groups</TableCell>
-                <TableCell align="center" sx={{ py: 1.8 }} onClick={(e) => e.stopPropagation()}>
-                  <IconButton size="small" onClick={(e) => handleMenuOpen(e, t.id)}>
-                    <BsThreeDotsVertical size={16} />
-                  </IconButton>
-                  <Menu anchorEl={anchorEl} open={openMenu && selectedTeacherId === t.id} onClose={handleCloseMenu}
-                    anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-                    transformOrigin={{ vertical: "top", horizontal: "center" }}>
-                    <MenuItem onClick={openEditDrawer}>✏️ Edit</MenuItem>
-                    <MenuItem onClick={handleDelete} sx={{ color: "error.main" }}>🗑 Delete</MenuItem>
-                  </Menu>
-                </TableCell>
-              </TableRow>
-            ))}
-            {filteredTeachers.length === 0 && (
-              <TableRow sx={{ "& td": { border: 0 } }}>
-                <TableCell colSpan={5} align="center" sx={{ color: "var(--muted)", py: 4 }}>No data available</TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </TableContainer>
+      {/* List */}
+      {loadError && teachers.length === 0 ? (
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" size="small" onClick={() => void refresh()}>
+              Retry
+            </Button>
+          }
+        >
+          {loadError}
+        </Alert>
+      ) : loading && teachers.length === 0 ? (
+        <div className="grid place-items-center py-16">
+          <CircularProgress size={28} />
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-xl border border-line bg-surface py-12 text-center text-sm text-muted">No data available</div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-surface p-3 lg:grid-cols-2">
+          {filtered.map((t, index) => (
+            <div
+              key={t.id}
+              role="link"
+              tabIndex={0}
+              onClick={() => navigate(`/teachers/${t.id}`)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") navigate(`/teachers/${t.id}`);
+              }}
+              className="flex cursor-pointer items-center gap-3 rounded-[10px] border border-line px-3 py-3 outline-none transition-colors hover:bg-surface2 focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+            >
+              <span className="w-6 shrink-0 text-sm text-muted">{index + 1}</span>
+              <span
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+                style={{ background: "var(--primary-tint)", color: "var(--primary)" }}
+                aria-hidden
+              >
+                {initials(t.fullName)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium text-ink">{t.fullName}</div>
+                <a
+                  href={`tel:+998${phoneDigits(t.phone)}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="text-[13px] no-underline"
+                  style={{ color: "var(--primary)" }}
+                >
+                  {t.phone}
+                </a>
+              </div>
+              <span className="shrink-0 whitespace-nowrap text-[13px] text-muted">{`${t.groups.length} groups`}</span>
+              {canManage && (
+                <IconButton
+                  size="small"
+                  aria-label="Actions"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMenu({ anchor: e.currentTarget, teacher: t });
+                  }}
+                  sx={{ color: "var(--muted)" }}
+                >
+                  <BsThreeDotsVertical size={16} />
+                </IconButton>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
-      {/* ══════════════════════════════════════════════════════
-          DRAWER
-      ══════════════════════════════════════════════════════ */}
-      <Drawer anchor="right" open={open} onClose={() => setOpen(false)}
-        PaperProps={{ sx: { width: 460, display: "flex", flexDirection: "column", bgcolor: "var(--surface)" } }}>
+      {/* Actions menu (bitta menu hamma qatorlar uchun) */}
+      <Menu
+        anchorEl={menu?.anchor ?? null}
+        open={!!menu}
+        onClose={() => setMenu(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+      >
+        <MenuItem
+          onClick={() => {
+            const t = menu?.teacher;
+            setMenu(null);
+            if (t) openEdit(t);
+          }}
+        >
+          Edit
+        </MenuItem>
+        {canDelete && (
+          <MenuItem
+            onClick={() => {
+              const t = menu?.teacher ?? null;
+              setMenu(null);
+              setDeleteTarget(t);
+            }}
+            sx={{ color: "error.main" }}
+          >
+            Delete
+          </MenuItem>
+        )}
+      </Menu>
 
-        {/* header */}
-        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between",
-          px: 3, py: 2.5, borderBottom: "1px solid var(--border)" }}>
+      {/* ══════════ DRAWER ══════════ */}
+      <Drawer
+        anchor="right"
+        open={drawerOpen}
+        onClose={closeDrawer}
+        PaperProps={{ sx: { width: "min(460px, 100vw)", display: "flex", flexDirection: "column", bgcolor: "var(--surface)" } }}
+      >
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", px: 3, py: 2.5, borderBottom: "1px solid var(--border)" }}>
           <Typography fontWeight={700} fontSize={17} color="var(--ink)">
-            {isEdit ? "Edit Teacher" : "Add New Teacher"}
+            {editing ? "Edit Teacher" : "Add New Teacher"}
           </Typography>
-          <IconButton onClick={() => setOpen(false)} size="small" sx={{ color: "var(--muted)" }}>
+          <IconButton onClick={closeDrawer} size="small" aria-label="Close" sx={{ color: "var(--muted)" }}>
             <MdClose size={20} />
           </IconButton>
         </Box>
 
-        {/* scrollable body */}
-        <Box sx={{ flex: 1, overflowY: "auto", px: 3, py: 3 }}>
-          <Stack spacing={2.5}>
-
-            {/* Phone */}
-            <Box>
-              <Typography fontSize={13} fontWeight={500} color="var(--text)" mb={0.8}>Phone</Typography>
-              <TextField name="phone" value={form.phone} onChange={handleChange}
-                fullWidth size="small" placeholder="XX XXX XX XX"
+        <Box
+          component="form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSubmit();
+          }}
+          sx={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}
+        >
+          <Box sx={{ flex: 1, overflowY: "auto", px: 3, py: 3, display: "flex", flexDirection: "column", gap: 2.5 }}>
+            <Field label="Phone" error={errors.phone}>
+              <TextField
+                value={form.phone}
+                onChange={(e) => setField("phone", e.target.value)}
+                fullWidth
+                size="small"
+                placeholder="XX XXX XX XX"
+                error={!!errors.phone}
+                inputProps={{ inputMode: "tel", autoComplete: "off" }}
                 InputProps={{
                   startAdornment: (
                     <InputAdornment position="start">
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5,
-                        borderRight: "1px solid var(--border)", pr: 1.2, mr: 0.5,
-                        fontSize: 13, color: "var(--text)", fontWeight: 500, whiteSpace: "nowrap" }}>
+                      <Box sx={{ borderRight: "1px solid var(--border)", pr: 1.2, mr: 0.5, fontSize: 13, color: "var(--text)", fontWeight: 500, whiteSpace: "nowrap" }}>
                         🇺🇿 +998
                       </Box>
                     </InputAdornment>
@@ -277,125 +421,162 @@ export const Teachers = () => {
                 }}
                 sx={inputSx}
               />
-            </Box>
+            </Field>
 
-            {/* Name */}
-            <Box>
-              <Typography fontSize={13} fontWeight={500} color="var(--text)" mb={0.8}>Name</Typography>
-              <TextField name="fullName" value={form.fullName} onChange={handleChange}
-                fullWidth size="small" placeholder="Full name" sx={inputSx} />
-            </Box>
-
-            {/* Branch */}
-            <Box>
-              <Typography fontSize={13} fontWeight={500} color="var(--text)" mb={0.8}>Branch</Typography>
-              <TextField select name="branch" value={form.branch} onChange={handleChange}
-                fullWidth size="small" sx={inputSx} SelectProps={{ displayEmpty: true }}>
-                <MenuItem value=""><em>Select branch</em></MenuItem>
-                {branches.map((b) => <MenuItem key={b.id} value={b.name}>{b.name}</MenuItem>)}
-              </TextField>
-            </Box>
-
-            {/* Date of birth */}
-            <Box>
-              <Typography fontSize={13} fontWeight={500} color="var(--text)" mb={0.8}>Date of birth</Typography>
-              <TextField name="dob" type="date" value={form.dob} onChange={handleChange}
-                fullWidth size="small" InputLabelProps={{ shrink: true }}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <MdCalendarToday size={15} color="var(--muted)" />
-                    </InputAdornment>
-                  ),
-                }}
-                sx={{
-                  ...inputSx,
-                  "& input[type='date']::-webkit-calendar-picker-indicator": {
-                    opacity: 0, position: "absolute", right: 0, width: "100%", cursor: "pointer",
-                  },
-                }}
+            <Field label="Name" error={errors.fullName}>
+              <TextField
+                value={form.fullName}
+                onChange={(e) => setField("fullName", e.target.value)}
+                fullWidth
+                size="small"
+                placeholder="Full name"
+                error={!!errors.fullName}
+                sx={inputSx}
               />
-            </Box>
+            </Field>
 
-            {/* Gender */}
-            <Box>
-              <Typography fontSize={13} fontWeight={500} color="var(--text)" mb={0.8}>Gender</Typography>
-              <FormControl>
-                <RadioGroup row name="gender" value={form.gender} onChange={handleChange}>
-                  <FormControlLabel value="Male"
+            <Field label="Branch">
+              <TextField
+                select
+                value={form.branch}
+                onChange={(e) => setField("branch", e.target.value)}
+                fullWidth
+                size="small"
+                sx={inputSx}
+                SelectProps={{ displayEmpty: true }}
+              >
+                <MenuItem value="">
+                  <em>Select branch</em>
+                </MenuItem>
+                {branches.map((b) => (
+                  <MenuItem key={b.id} value={b.name}>
+                    {b.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Field>
+
+            <Field label="Date of birth">
+              <TextField
+                type="date"
+                value={form.dob}
+                onChange={(e) => setField("dob", e.target.value)}
+                fullWidth
+                size="small"
+                InputLabelProps={{ shrink: true }}
+                sx={inputSx}
+              />
+            </Field>
+
+            <Field label="Gender">
+              <RadioGroup row value={form.gender} onChange={(e) => setField("gender", e.target.value)}>
+                {["Male", "Female"].map((g) => (
+                  <FormControlLabel
+                    key={g}
+                    value={g}
                     control={<Radio size="small" sx={{ color: "var(--muted)", "&.Mui-checked": { color: "var(--primary)" } }} />}
-                    label={<Typography fontSize={14}>Male</Typography>} />
-                  <FormControlLabel value="Female"
-                    control={<Radio size="small" sx={{ color: "var(--muted)", "&.Mui-checked": { color: "var(--primary)" } }} />}
-                    label={<Typography fontSize={14}>Female</Typography>} />
-                </RadioGroup>
-              </FormControl>
-            </Box>
+                    label={<Typography fontSize={14}>{g}</Typography>}
+                  />
+                ))}
+              </RadioGroup>
+            </Field>
 
-            {/* Photo */}
-            <Box>
-              <Typography fontSize={13} fontWeight={500} color="var(--text)" mb={0.8}>Photo</Typography>
-              <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-                {photoPreview && (
-                  <Box component="img" src={photoPreview} alt="preview"
-                    sx={{ width: 44, height: 44, borderRadius: "50%", objectFit: "cover", border: "2px solid var(--border)", flexShrink: 0 }} />
-                )}
-                <Box sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "space-between",
-                  border: "1px solid var(--border)", borderRadius: "10px", bgcolor: "var(--surface-2)", px: 1.5, py: 0.9 }}>
-                  <Typography fontSize={13} color="var(--muted)" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {form.photo ? form.photo.name : "No file chosen"}
-                  </Typography>
-                  <Button size="small" variant="outlined" onClick={() => fileInputRef.current?.click()}
-                    sx={{ fontSize: 12, borderRadius: "8px", borderColor: "var(--border)", color: "var(--text)",
-                      textTransform: "none", py: 0.3, px: 1.5, minWidth: 0, flexShrink: 0 }}>
-                    Browse
-                  </Button>
-                </Box>
-                <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={handlePhotoChange} />
-              </Box>
-            </Box>
+            <Field label="Telegram">
+              <TextField
+                value={form.telegram}
+                onChange={(e) => setField("telegram", e.target.value)}
+                fullWidth
+                size="small"
+                placeholder="@username"
+                sx={inputSx}
+              />
+            </Field>
 
-            {/* Set password */}
-            <Box>
-              <Button onClick={() => setShowPassword((v) => !v)}
-                sx={{ fontSize: 13, color: "var(--primary)", textTransform: "none", p: 0, fontWeight: 500,
-                  "&:hover": { background: "none", textDecoration: "underline" } }}>
-                {showPassword ? "− Hide password" : "+ Set password"}
-              </Button>
-              <Collapse in={showPassword}>
-                <TextField name="password" type="password" value={form.password} onChange={handleChange}
-                  fullWidth size="small" placeholder="Enter password" sx={{ ...inputSx, mt: 1.5 }} />
-              </Collapse>
-            </Box>
+            <Field label="Salary percent (%)" error={errors.percent}>
+              <TextField
+                value={form.percent}
+                onChange={(e) => setField("percent", e.target.value)}
+                fullWidth
+                size="small"
+                placeholder="0 – 100"
+                error={!!errors.percent}
+                inputProps={{ inputMode: "decimal" }}
+                sx={inputSx}
+              />
+            </Field>
 
-          </Stack>
-        </Box>
+            <Field label={editing ? "New password (optional)" : "Password (optional)"} error={errors.password}>
+              <TextField
+                type="password"
+                value={form.password}
+                onChange={(e) => setField("password", e.target.value)}
+                fullWidth
+                size="small"
+                placeholder="Enter password"
+                error={!!errors.password}
+                inputProps={{ autoComplete: "new-password" }}
+                sx={inputSx}
+              />
+            </Field>
+          </Box>
 
-        {/* footer */}
-        <Box sx={{ px: 3, py: 2.5, borderTop: "1px solid var(--border)" }}>
-          <Button fullWidth variant="contained" onClick={handleSubmit} disabled={saving}
-            sx={{
-              borderRadius: "24px", py: 1.3, fontSize: 15, fontWeight: 600,
-              textTransform: "none", bgcolor: "#4f7ec4",
-              boxShadow: "0 4px 12px rgba(79,126,196,0.35)",
-              "&:hover": { bgcolor: "#3b6ab0" },
-            }}>
-            Submit
-          </Button>
+          <Box sx={{ px: 3, py: 2.5, borderTop: "1px solid var(--border)" }}>
+            <Button
+              fullWidth
+              type="submit"
+              variant="contained"
+              disabled={saving}
+              sx={{
+                borderRadius: "24px",
+                py: 1.3,
+                fontSize: 15,
+                fontWeight: 600,
+                textTransform: "none",
+                bgcolor: "var(--primary)",
+                boxShadow: "none",
+                "&:hover": { bgcolor: "var(--primary-dark)", boxShadow: "none" },
+              }}
+            >
+              {saving ? <CircularProgress size={22} color="inherit" /> : "Submit"}
+            </Button>
+          </Box>
         </Box>
       </Drawer>
 
       {/* Delete Dialog */}
-      <Dialog open={deleteOpen} onClose={() => setDeleteOpen(false)} PaperProps={{ sx: { borderRadius: 3, width: 360 } }}>
+      <Dialog
+        open={!!deleteTarget}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        PaperProps={{ sx: { borderRadius: 3, width: "min(400px, calc(100vw - 32px))", bgcolor: "var(--surface)" } }}
+      >
         <DialogTitle sx={{ fontWeight: 600 }}>Delete Teacher</DialogTitle>
         <DialogContent>
-          <Typography fontSize={14} color="text.secondary">
-            Are you sure you want to delete this teacher? This action cannot be undone.
+          <Typography fontSize={14} color="var(--ink)" fontWeight={500} mb={1} data-no-translate>
+            {deleteTarget?.fullName}
           </Typography>
+          {deleteTarget && deleteTarget.groups.length > 0 ? (
+            <Alert severity="warning" sx={{ fontSize: 13 }}>
+              This teacher still has groups. Move the groups to another teacher before deleting.
+            </Alert>
+          ) : (
+            <Typography fontSize={14} color="var(--muted)">
+              Are you sure you want to delete this teacher? This action cannot be undone.
+            </Typography>
+          )}
         </DialogContent>
         <DialogActions sx={{ px: 2, pb: 2 }}>
-          <Button onClick={() => setDeleteOpen(false)} sx={{ textTransform: "none", color: "var(--muted)" }}>Cancel</Button>
-          <Button variant="contained" color="error" onClick={handleConfirmDel} sx={{ borderRadius: 2, textTransform: "none" }}>Delete</Button>
+          <Button onClick={() => setDeleteTarget(null)} disabled={deleting} sx={{ textTransform: "none", color: "var(--muted)" }}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={handleConfirmDelete}
+            disabled={deleting || (deleteTarget?.groups.length ?? 0) > 0}
+            sx={{ borderRadius: 2, textTransform: "none", boxShadow: "none" }}
+          >
+            Delete
+          </Button>
         </DialogActions>
       </Dialog>
     </div>

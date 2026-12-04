@@ -22,12 +22,12 @@ const GeneralContent = () => {
   const ofertaInputRef = useRef<HTMLInputElement>(null);
 
   return (
-    <Box sx={{ flex: 1, p: 5, maxWidth: 900 }}>
+    <Box sx={{ flex: 1, p: { xs: 2, md: 5 }, maxWidth: 900 }}>
       <Typography variant="h5" sx={{ fontWeight: 600, mb: 4, color: "var(--ink)" }}>
         General settings
       </Typography>
 
-      <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "24px 40px" }}>
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: { xs: "20px", md: "24px 40px" } }}>
         {/* Company Name */}
         <Box>
           <Typography sx={{ fontSize: 13, color: "var(--text)", mb: 1 }}>
@@ -146,9 +146,9 @@ const GeneralContent = () => {
 
       <Divider sx={{ my: 4 }} />
 
-      <Button variant="contained" sx={{
-        background: "#E08C3A", textTransform: "none", fontWeight: 600,
-        px: 4, py: 1, fontSize: "0.95rem", "&:hover": { background: "#c97a2e" },
+      <Button disabled title="Coming soon" variant="contained" sx={{
+        background: "var(--primary)", textTransform: "none", fontWeight: 600,
+        px: 4, py: 1, fontSize: "0.95rem", "&:hover": { background: "var(--primary-dark)" },
       }}>
         Save
       </Button>

@@ -1,0 +1,105 @@
+import type { Entry } from "./core";
+
+/** [English, O'zbekcha, Русский] — shu sohaga tegishli yangi matnlar */
+export const PEOPLE: Entry[] = [
+  /* ── O'quvchilar ro'yxati ── */
+  ["Total — {0}", "Jami — {0}", "Всего — {0}"],
+  ["Active — {0}", "Faol — {0}", "Активных — {0}"],
+  ["Unique students (a student in several groups is counted once)", "Noyob o'quvchilar (bir nechta guruhdagi o'quvchi bir marta hisoblanadi)", "Уникальные ученики (ученик в нескольких группах считается один раз)"],
+  ["Exit dates are not available, so all students who left a group are shown.", "Chiqish sanalari mavjud emas, shuning uchun guruhdan chiqqan barcha o'quvchilar ko'rsatilmoqda.", "Даты выхода недоступны, поэтому показаны все ученики, вышедшие из группы."],
+  ["No students yet", "Hozircha o'quvchilar yo'q", "Пока нет учеников"],
+  ["Add your first student to get started.", "Boshlash uchun birinchi o'quvchini qo'shing.", "Добавьте первого ученика, чтобы начать."],
+  ["Clear selection", "Tanlovni bekor qilish", "Снять выделение"],
+  ["{0} selected", "{0} ta tanlandi", "Выбрано: {0}"],
+  ["Selected students — {0}", "Tanlangan o'quvchilar — {0}", "Выбрано учеников — {0}"],
+  ["Select {0}", "Tanlash: {0}", "Выбрать: {0}"],
+  ["The selected students are already in this group", "Tanlangan o'quvchilar bu guruhda allaqachon bor", "Выбранные ученики уже в этой группе"],
+  ["{0} students added to the group", "{0} ta o'quvchi guruhga qo'shildi", "{0} учеников добавлено в группу"],
+  ["{0} students added to the group ({1} were already in it)", "{0} ta o'quvchi guruhga qo'shildi ({1} tasi allaqachon bor edi)", "{0} учеников добавлено в группу ({1} уже были в ней)"],
+  ["Select a date", "Sanani tanlang", "Выберите дату"],
+  ["No options", "Variantlar yo'q", "Нет вариантов"],
+  ["The student and all payment history will be deleted permanently.", "O'quvchi va barcha to'lov tarixi butunlay o'chiriladi.", "Ученик и вся история платежей будут удалены навсегда."],
+
+  /* ── O'quvchi formasi ── */
+  ["Additional phone (optional)", "Qo'shimcha telefon (ixtiyoriy)", "Дополнительный телефон (необязательно)"],
+  ["Add to the group (optional)", "Guruhga qo'shish (ixtiyoriy)", "Добавить в группу (необязательно)"],
+  ["No group", "Guruhsiz", "Без группы"],
+
+  /* ── O'quvchi profili ── */
+  ["No groups yet", "Hozircha guruhlar yo'q", "Пока нет групп"],
+  ["Student created", "O'quvchi yaratildi", "Ученик создан"],
+  ["Added to group", "Guruhga qo'shildi", "Добавлен в группу"],
+  ["Payment received", "To'lov qabul qilindi", "Платёж получен"],
+  ["Could not load payments", "To'lovlarni yuklab bo'lmadi", "Не удалось загрузить платежи"],
+  ["Edit note", "Izohni tahrirlash", "Редактировать заметку"],
+  ["Receipt", "Kvitansiya", "Квитанция"],
+  ["Payment receipt", "To'lov kvitansiyasi", "Квитанция об оплате"],
+  ["Amount exceeds the student's balance", "Summa o'quvchi balansidan oshib ketdi", "Сумма превышает баланс ученика"],
+  ["Withdrawn from balance", "Hisobdan yechildi", "Списано с баланса"],
+  ["Money refunded", "Pul qaytarildi", "Деньги возвращены"],
+  ["Note saved", "Eslatma saqlandi", "Заметка сохранена"],
+  ["The browser blocked the window — allow pop-ups", "Brauzer oynani blokladi — popup'larga ruxsat bering", "Браузер заблокировал окно — разрешите всплывающие окна"],
+  ["Refund — {0}", "Qaytarish — {0}", "Возврат — {0}"],
+  ["The student will become active again in all groups.", "O'quvchi barcha guruhlarda yana faol bo'ladi.", "Ученик снова станет активным во всех группах."],
+  ["The student will become inactive in all groups. You can activate them again at any time.", "O'quvchi barcha guruhlarda nofaol bo'ladi. Uni istalgan vaqtda qayta faollashtirishingiz mumkin.", "Ученик станет неактивным во всех группах. Вы можете снова активировать его в любое время."],
+
+  /* ── Guruhlar ── */
+  ["Required field", "Majburiy maydon", "Обязательное поле"],
+  ["End date must be after the start date", "Tugash sanasi boshlanish sanasidan keyin bo'lishi kerak", "Дата окончания должна быть позже даты начала"],
+  ["Create a course first in Settings → Office → Courses", "Avval Sozlamalar → Ofis → Kurslar bo'limida kurs yarating", "Сначала создайте курс в разделе Настройки → Офис → Курсы"],
+  ["You don't have permission for this action", "Bu amal uchun ruxsat yo'q", "Нет прав для этого действия"],
+  ["Make Frozen — {0}", "Muzlatish — {0}", "Заморозить — {0}"],
+  ["Student moved", "O'quvchi ko'chirildi", "Ученик переведён"],
+  ["Student frozen", "O'quvchi muzlatildi", "Ученик заморожен"],
+  ["Reminder added", "Eslatma qo'shildi", "Напоминание добавлено"],
+  ["Group Name:", "Guruh nomi:", "Название группы:"],
+  ["You can specify a personalized tuition fee for any student. Specify the discounted price and press Enter", "Istalgan o'quvchi uchun individual to'lov narxini belgilashingiz mumkin. Chegirmali narxni kiriting va Enter bosing", "Для любого ученика можно указать индивидуальную стоимость обучения. Введите цену со скидкой и нажмите Enter"],
+
+  /* ── SMS ── */
+  ["Send SMS to {0}", "SMS yuborish: {0}", "Отправить SMS: {0}"],
+  ["Send SMS to student", "O'quvchiga SMS yuborish", "Отправить SMS ученику"],
+  ["Recipients — {0}", "Qabul qiluvchilar — {0}", "Получателей — {0}"],
+  ["{0} symbols ( ~ {1} SMS )", "{0} belgi ( ~ {1} SMS )", "{0} симв. ( ~ {1} SMS )"],
+  ["Demo mode: SMS is not actually sent (no SMS provider connected)", "Demo rejim: SMS haqiqatda yuborilmaydi (SMS-provayder ulanmagan)", "Демо-режим: SMS не отправляются (SMS-провайдер не подключён)"],
+
+  /* ── Kurs ── */
+  ["Edit course", "Kursni tahrirlash", "Редактировать курс"],
+  ["Delete course", "Kursni o'chirish", "Удалить курс"],
+  ["Code", "Kod", "Код"],
+  ["Color", "Rang", "Цвет"],
+  ["Lesson duration (minutes)", "Dars davomiyligi (daqiqa)", "Длительность урока (мин.)"],
+  ["Course duration (months)", "Kurs davomiyligi (oy)", "Длительность курса (мес.)"],
+  ["Enter a valid number", "To'g'ri son kiriting", "Введите корректное число"],
+  ["Course updated", "Kurs yangilandi", "Курс обновлён"],
+  ["Do you want to delete this course?", "Bu kursni o'chirmoqchimisiz?", "Вы хотите удалить этот курс?"],
+  ["Groups are linked to this course. Delete the groups first.", "Bu kursga guruhlar bog'langan. Avval guruhlarni o'chiring.", "К этому курсу привязаны группы. Сначала удалите группы."],
+
+  /* ── O'qituvchi profili ── */
+  ["Room:", "Xona:", "Комната:"],
+  ["Start:", "Boshlanishi:", "Начало:"],
+
+  /* ── Leadlar ── */
+  ["Contacted", "Bog'lanildi", "Связались"],
+  ["Trial lesson", "Sinov darsi", "Пробный урок"],
+  ["Closed", "Yopilgan", "Закрытые"],
+  ["Friend", "Do'st", "Знакомый"],
+  ["Lead view", "Leadlar ko'rinishi", "Вид лидов"],
+  ["Search by name, phone or comment", "Ism, telefon yoki izoh bo'yicha qidirish", "Поиск по имени, телефону или комментарию"],
+  ["Search leads", "Leadlarni qidirish", "Поиск лидов"],
+  ["Clear search", "Qidiruvni tozalash", "Очистить поиск"],
+  ["All sources", "Barcha manbalar", "Все источники"],
+  ["All courses", "Barcha kurslar", "Все курсы"],
+  ["From", "Dan", "С"],
+  ["To", "Gacha", "По"],
+  ["Refresh", "Yangilash", "Обновить"],
+  ["No leads", "Leadlar yo'q", "Нет лидов"],
+  ["No leads found", "Leadlar topilmadi", "Лиды не найдены"],
+  ["Add lead — {0}", "Lead qo'shish — {0}", "Добавить лид — {0}"],
+  ["Edit lead", "Leadni tahrirlash", "Редактировать лид"],
+  ["Delete lead", "Leadni o'chirish", "Удалить лид"],
+  ["Move to {0}", "Ko'chirish: {0}", "Переместить: {0}"],
+  ["Convert", "Aylantirish", "Конвертировать"],
+  ["Add to group (optional)", "Guruhga qo'shish (ixtiyoriy)", "Добавить в группу (необязательно)"],
+  ["Lead updated", "Lead yangilandi", "Лид обновлён"],
+  ["Lead reopened", "Lead qayta ochildi", "Лид открыт заново"],
+];

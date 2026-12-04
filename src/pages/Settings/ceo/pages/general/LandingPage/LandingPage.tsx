@@ -38,9 +38,9 @@ const defaultForm: FormState = {
   source: "",
 };
 
-const branches = ["Branch 1", "Branch 2", "Branch 3"];
-const sections = ["Section 1", "Section 2", "Section 3"];
-const sources = ["Source 1", "Source 2", "Source 3"];
+const branches = ["Main Campus", "YA IELTS Campus", "West Branch"];
+const sections = ["Leads", "Expectation", "Set"];
+const sources = ["Instagram", "Telegram", "Website"];
 
 const LandingPage = () => {
   const [form, setForm] = useState<FormState>(defaultForm);
@@ -76,7 +76,7 @@ const LandingPage = () => {
   };
 
   return (
-    <Box sx={{ p: 3, maxWidth: 1400, mx: "auto" }}>
+    <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1400, mx: "auto" }}>
       <Typography variant="h5" fontWeight={500} mb={2.5}>
         Landing page
       </Typography>

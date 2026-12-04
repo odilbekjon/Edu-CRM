@@ -1,10 +1,9 @@
 import {
-  Avatar, Box, Paper, Stack, Table, TableBody,
-  TableCell, TableContainer, TableHead, TableRow,
+  Avatar, Box, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
   Typography, TextField
 } from "@mui/material";
 import { useEffect, useState } from "react";
-import { Student } from "../../../types/group";
+import type { Student } from "../../../types/group";
 import { gradesApi, errorMessage } from "../../../api";
 import { useToast } from "../../../Context/ToastContext";
 
@@ -15,17 +14,21 @@ export const Grade = ({ students, groupId }: Props) => {
   const [grades, setGrades] = useState<Record<number, string>>({});
 
   useEffect(() => {
+    let alive = true;
     gradesApi
       .group(groupId)
-      .then((rows) => setGrades(Object.fromEntries(rows.map((r) => [r.studentId, String(r.value)]))))
-      .catch((e) => toast(errorMessage(e), "error"));
+      .then((rows) => {
+        if (alive) setGrades(Object.fromEntries(rows.map((r) => [r.studentId, String(r.value)])));
+      })
+      .catch((e) => { if (alive) toast(errorMessage(e), "error"); });
+    return () => { alive = false; };
   }, [groupId, toast]);
 
-  // Maydondan chiqqanda saqlanadi (0–100)
+  // Maydondan chiqqanda (yoki Enter bosilganda) saqlanadi (0–100)
   const save = async (studentId: number) => {
     const raw = grades[studentId];
-    if (raw === undefined || raw === "") return;
-    const value = Math.min(100, Math.max(0, Number(raw)));
+    if (raw === undefined || raw === "" || Number.isNaN(Number(raw))) return;
+    const value = Math.min(100, Math.max(0, Math.round(Number(raw))));
     try {
       await gradesApi.set({ groupId, studentId, value });
       setGrades((prev) => ({ ...prev, [studentId]: String(value) }));
@@ -37,8 +40,8 @@ export const Grade = ({ students, groupId }: Props) => {
   return (
     <Box>
       <Typography variant="h6" fontWeight={600} mb={2}>Grade</Typography>
-      <TableContainer component={Paper} sx={{ borderRadius: 2 }}>
-        <Table size="small">
+      <TableContainer component={Paper} sx={{ borderRadius: 2, overflowX: "auto" }}>
+        <Table size="small" sx={{ minWidth: 420 }}>
           <TableHead>
             <TableRow>
               <TableCell>#</TableCell>
@@ -63,11 +66,12 @@ export const Grade = ({ students, groupId }: Props) => {
                     <TextField
                       size="small"
                       type="number"
-                      value={grades[s.id] || ""}
+                      value={grades[s.id] ?? ""}
                       onChange={(e) =>
                         setGrades((prev) => ({ ...prev, [s.id]: e.target.value }))
                       }
-                      onBlur={() => save(s.id)}
+                      onBlur={() => void save(s.id)}
+                      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
                       inputProps={{ min: 0, max: 100 }}
                       sx={{ width: 100 }}
                     />
@@ -87,6 +91,11 @@ export const Grade = ({ students, groupId }: Props) => {
                 </TableRow>
               );
             })}
+            {students.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={4} align="center" sx={{ py: 4, color: "var(--muted)" }}>No students found</TableCell>
+              </TableRow>
+            )}
           </TableBody>
         </Table>
       </TableContainer>

@@ -17,8 +17,6 @@ import { Notifications } from "./pages/Notifications/Notifications";
 import { SingleGroup } from "./pages/SingleGroup";
 import { TeacherProfile } from "./pages/TeacherProfile";
 import { Rating } from "./pages/Rating";
-import { TeacherAttendanceReport } from "./pages/TeacherAddanceReport";
-import { AttendanceReport } from "./pages/AttandanceReport";
 import { Settings } from "./pages/Settings/Settings";
 import { SettingsSms } from "./pages/Settings/pages/sms";
 import { Grade } from "./pages/Settings/pages/grade";
@@ -49,6 +47,7 @@ import { Salaries } from "./pages/Finance/pages/Salaries";
 import { Debtors } from "./pages/Finance/pages/Debtors";
 import { Reports } from "./pages/Reports/Reports";
 import { AttendanceReports } from "./pages/Reports/pages/AttendenceReports";
+import { TeacherAttendanceReports } from "./pages/Reports/pages/TeacherAttendanceReports";
 import { ConversionReports } from "./pages/Reports/pages/ConversationReports";
 import { LeadsReports } from "./pages/Reports/pages/LeadsReports";
 import { StudentsLeftGroup } from "./pages/Reports/pages/StudentsLeftGroup";       
@@ -81,13 +80,16 @@ export const AppRouter = () => {
         <Route path="/students/:id" element={<StudentProfile/>} />
         <Route path="/courses/:id" element={<SingleCourse/>} />
         <Route path="/reminders" element={<Reminders/>} />
+        <Route element={<RequireRole roles={["ceo","admin","manager","teacher"]} />}>
         <Route path="/rating" element={<Rating/>} />
+        </Route>
         <Route element={<RequireRole roles={["ceo","admin","manager","accountant"]} />}>
         <Route path="/budget" element={<Budget/>} />
         </Route>
         <Route path="/profile" element={<Profile/>} />
-        <Route path="/attendance-reports" element={<AttendanceReport/>} />
-        <Route path="/teacher-attendance-reports" element={<TeacherAttendanceReport/>} />
+        {/* Eski manzillar Reports ichiga ko'chirildi — eski havolalar ishlashda davom etadi */}
+        <Route path="/attendance-reports" element={<Navigate to="/reports/attendance" replace />} />
+        <Route path="/teacher-attendance-reports" element={<Navigate to="/reports/teacher-attendance" replace />} />
         <Route path="/notifications" element={<Notifications/>} />
 
         <Route element={<RequireRole roles={["ceo","admin","manager"]} />}>
@@ -141,8 +143,10 @@ export const AppRouter = () => {
 
         <Route element={<RequireRole roles={["ceo","admin","manager"]} />}>
         <Route path="/reports" element={<Reports/>}>
+            <Route index element={<Navigate to="attendance" replace />} />
             <Route path="conversation"   element={<ConversionReports />} />
             <Route path="attendance"     element={<AttendanceReports />} />
+            <Route path="teacher-attendance" element={<TeacherAttendanceReports />} />
             <Route path="leads"            element={<LeadsReports />} />
             <Route path="students-left"    element={<StudentsLeftGroup />} />
 

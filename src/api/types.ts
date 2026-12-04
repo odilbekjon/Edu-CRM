@@ -34,6 +34,8 @@ export interface ApiGroupStudent {
   active: boolean;
   enrolled: boolean;
   joinedAt: string;
+  /** Guruhdan chiqqan vaqti (ISO); hozir guruhda bo'lsa null */
+  leftAt: string | null;
 }
 
 export interface ApiGroup {

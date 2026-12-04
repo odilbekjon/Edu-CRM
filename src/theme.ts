@@ -1,4 +1,4 @@
-import { createTheme } from "@mui/material/styles";
+import { alpha, createTheme } from "@mui/material/styles";
 
 export type ThemeMode = "light" | "dark";
 
@@ -12,6 +12,7 @@ export const palettes = {
     text: "#334155",
     muted: "#64748b",
     border: "#e6eaf2",
+    borderStrong: "#cbd5e1",
     bg: "#f5f7fb",
     surface: "#ffffff",
     surface2: "#f8fafc",
@@ -24,6 +25,7 @@ export const palettes = {
     text: "#c5ccdb",
     muted: "#8893a8",
     border: "#252f42",
+    borderStrong: "#35425c",
     bg: "#0e121b",
     surface: "#151b27",
     surface2: "#1b2332",
@@ -62,7 +64,7 @@ export const createAppTheme = (mode: ThemeMode) => {
         defaultProps: { disableElevation: true },
         styleOverrides: {
           root: { borderRadius: 10, fontWeight: 600 },
-          contained: { "&:hover": { boxShadow: "0 4px 12px rgba(59,91,219,.25)" } },
+          contained: { "&:hover": { boxShadow: `0 4px 12px ${alpha(c.primary, 0.28)}` } },
         },
       },
       MuiIconButton: { styleOverrides: { root: { borderRadius: 10 } } },
@@ -93,7 +95,7 @@ export const createAppTheme = (mode: ThemeMode) => {
           root: {
             borderRadius: 10,
             "& .MuiOutlinedInput-notchedOutline": { borderColor: c.border },
-            "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: isDark ? "#35425c" : "#cbd5e1" },
+            "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: c.borderStrong },
           },
         },
       },

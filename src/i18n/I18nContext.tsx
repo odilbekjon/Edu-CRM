@@ -44,21 +44,39 @@ function translateTree(node: Node, lang: Lang) {
   el.childNodes.forEach((child) => translateTree(child, lang));
 }
 
+// O'zimiz yozgan natijani eslab qolamiz: MutationObserver bizning yozuvimizni yana "o'zgarish" deb ko'rib,
+// qayta tarjima qilib, cheksiz aylanib ketmasligi uchun (lug'atdagi har qanday nomuvofiqlik sahifani qotirib qo'ymasin).
+type Written = { lang: Lang; value: string };
+const writtenText = new WeakMap<Text, Written>();
+const writtenAttr = new WeakMap<Element, Record<string, Written>>();
+
 function translateText(node: Text, lang: Lang) {
   const parent = node.parentElement;
   if (!parent || SKIP_TAGS.has(parent.tagName) || parent.closest("[data-no-translate]")) return;
   const v = node.nodeValue;
   if (!v) return;
+  const w = writtenText.get(node);
+  if (w && w.lang === lang && w.value === v) return; // bu matnni o'zimiz yozgan
   const t = translate(v, lang);
-  if (t !== v) node.nodeValue = t;
+  if (t !== v) {
+    writtenText.set(node, { lang, value: t });
+    node.nodeValue = t;
+  }
 }
 
 function translateAttrs(el: Element, lang: Lang) {
   for (const a of ATTRS) {
     const v = el.getAttribute(a);
     if (!v) continue;
+    const w = writtenAttr.get(el)?.[a];
+    if (w && w.lang === lang && w.value === v) continue;
     const t = translate(v, lang);
-    if (t !== v) el.setAttribute(a, t);
+    if (t !== v) {
+      const rec = writtenAttr.get(el) ?? {};
+      rec[a] = { lang, value: t };
+      writtenAttr.set(el, rec);
+      el.setAttribute(a, t);
+    }
   }
 }
 

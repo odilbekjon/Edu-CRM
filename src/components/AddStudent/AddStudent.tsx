@@ -1,42 +1,92 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  Drawer,
-  Box,
-  Typography,
-  IconButton,
-  TextField,
-  Button,
-  Stack,
-  RadioGroup,
-  FormControlLabel,
-  Radio,
+  Box, Button, Drawer, FormControlLabel, IconButton, MenuItem, Radio, RadioGroup, Stack, TextField, Typography,
 } from "@mui/material";
 import { IoClose } from "react-icons/io5";
+import {
+  EMPTY_STUDENT_FORM, formatPhoneInput, validateStudentForm,
+  type StudentFormErrors, type StudentFormValues,
+} from "./studentForm";
 
-interface AddStudentDrawerProps {
+export type { StudentFormValues } from "./studentForm";
+
+export interface StudentFormDrawerProps {
   open: boolean;
   onClose: () => void;
-  onSubmit: (data: { name: string; phone: string; dob: string; gender: string; comment: string }) => void;
+  mode?: "add" | "edit";
+  /** Tahrirlashda boshlang'ich qiymatlar */
+  initial?: Partial<StudentFormValues>;
+  /** Faqat "add" rejimida: guruhni darhol tanlash uchun ro'yxat */
+  groups?: Array<{ id: number; label: string }>;
+  /** true / undefined qaytarsa drawer yopiladi, false qaytarsa ochiq qoladi (xato toast bilan ko'rsatilgan) */
+  onSubmit: (values: StudentFormValues) => Promise<boolean | void> | boolean | void;
 }
 
-export const AddStudentDrawer = ({ open, onClose, onSubmit }: AddStudentDrawerProps) => {
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [dob, setDob] = useState("");
-  const [gender, setGender] = useState("male");
-  const [comment, setComment] = useState("");
+const fieldLabelSx = { fontSize: 13, fontWeight: 500, color: "var(--text)", mb: 0.8 } as const;
 
-  const handleSubmit = () => {
-    onSubmit({ name, phone: `+998 ${phone}`, dob, gender, comment });
+const inputSx = {
+  "& .MuiOutlinedInput-root": {
+    borderRadius: "8px",
+    fontSize: 14,
+    bgcolor: "var(--surface)",
+    "& fieldset": { borderColor: "var(--border)" },
+    "&:hover fieldset": { borderColor: "var(--border-strong)" },
+    "&.Mui-focused fieldset": { borderColor: "var(--primary)" },
+  },
+};
 
-    // reset
-    setName("");
-    setPhone("");
-    setDob("");
-    setGender("male");
-    setComment("");
+const Prefix = () => (
+  <Box
+    sx={{
+      border: "1px solid var(--border)", borderRadius: "8px", px: 1.5, display: "flex", alignItems: "center",
+      bgcolor: "var(--surface-2)", fontSize: 14, color: "var(--text)", whiteSpace: "nowrap",
+    }}
+  >
+    +998
+  </Box>
+);
 
-    onClose();
+/** O'quvchi qo'shish / tahrirlash uchun o'ngdan chiqadigan forma */
+export const StudentFormDrawer = ({ open, onClose, mode = "add", initial, groups, onSubmit }: StudentFormDrawerProps) => {
+  const [values, setValues] = useState<StudentFormValues>(EMPTY_STUDENT_FORM);
+  const [errors, setErrors] = useState<StudentFormErrors>({});
+  const [submitted, setSubmitted] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // Har safar ochilganda boshlang'ich qiymatlar qayta o'rnatiladi
+  const initialRef = useRef(initial);
+  initialRef.current = initial;
+  useEffect(() => {
+    if (!open) return;
+    const init = initialRef.current ?? {};
+    setValues({
+      ...EMPTY_STUDENT_FORM, ...init,
+      phone: formatPhoneInput(init.phone ?? ""),
+      phone2: formatPhoneInput(init.phone2 ?? ""),
+    });
+    setErrors({});
+    setSubmitted(false);
+  }, [open]);
+
+  const set = <K extends keyof StudentFormValues>(key: K, val: StudentFormValues[K]) => {
+    const next = { ...values, [key]: val };
+    setValues(next);
+    if (submitted) setErrors(validateStudentForm(next));
+  };
+
+  const handleSubmit = async () => {
+    if (saving) return;
+    setSubmitted(true);
+    const errs = validateStudentForm(values);
+    setErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+    setSaving(true);
+    try {
+      const ok = await onSubmit(values);
+      if (ok !== false) onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -44,94 +94,129 @@ export const AddStudentDrawer = ({ open, onClose, onSubmit }: AddStudentDrawerPr
       anchor="right"
       open={open}
       onClose={onClose}
-      PaperProps={{
-        sx: { width: 420, borderRadius: "16px 0 0 16px" },
-      }}
+      PaperProps={{ sx: { width: "min(440px, 100vw)", bgcolor: "var(--surface-2)" } }}
     >
-      {/* HEADER */}
       <Stack
-        direction="row"
-        justifyContent="space-between"
-        alignItems="center"
-        sx={{ px: 3, py: 2.5, borderBottom: "1px solid var(--border)" }}
+        direction="row" justifyContent="space-between" alignItems="center"
+        sx={{ px: 3, py: 2.25, bgcolor: "var(--surface)", borderBottom: "1px solid var(--border)", flexShrink: 0 }}
       >
-        <Typography fontWeight={700} fontSize={18}>
-          Add New User
+        <Typography fontWeight={700} fontSize={17} color="var(--ink)">
+          {mode === "edit" ? "Edit Student" : "Add New Student"}
         </Typography>
-        <IconButton onClick={onClose}>
-          <IoClose />
+        <IconButton size="small" onClick={onClose} aria-label="Close" sx={{ color: "var(--muted)" }}>
+          <IoClose size={20} />
         </IconButton>
       </Stack>
 
-      {/* BODY */}
-      <Box sx={{ p: 3 }}>
-        {/* Phone */}
-        <Typography fontSize={13} mb={1}>Phone</Typography>
-        <Stack direction="row" gap={1} mb={2}>
-          <Box sx={{ px: 2, py: 1, border: "1px solid var(--border)", borderRadius: 2 }}>
-            +998
-          </Box>
+      <Box
+        component="form"
+        noValidate
+        onSubmit={(e) => { e.preventDefault(); void handleSubmit(); }}
+        sx={{ px: 3, py: 3, overflowY: "auto", flex: 1, display: "flex", flexDirection: "column", gap: 2.5 }}
+      >
+        <Box>
+          <Typography sx={fieldLabelSx}>Phone</Typography>
+          <Stack direction="row" gap={1} alignItems="flex-start">
+            <Prefix />
+            <TextField
+              fullWidth size="small" value={values.phone} placeholder="93 650 87 92"
+              onChange={(e) => set("phone", formatPhoneInput(e.target.value))}
+              error={Boolean(errors.phone)} helperText={errors.phone}
+              inputProps={{ inputMode: "tel", autoComplete: "off" }} sx={inputSx}
+            />
+          </Stack>
+        </Box>
+
+        <Box>
+          <Typography sx={fieldLabelSx}>Additional phone (optional)</Typography>
+          <Stack direction="row" gap={1} alignItems="flex-start">
+            <Prefix />
+            <TextField
+              fullWidth size="small" value={values.phone2} placeholder="90 123 45 67"
+              onChange={(e) => set("phone2", formatPhoneInput(e.target.value))}
+              error={Boolean(errors.phone2)} helperText={errors.phone2}
+              inputProps={{ inputMode: "tel", autoComplete: "off" }} sx={inputSx}
+            />
+          </Stack>
+        </Box>
+
+        <Box>
+          <Typography sx={fieldLabelSx}>Name</Typography>
           <TextField
-            fullWidth
-            size="small"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
+            fullWidth size="small" value={values.name} autoComplete="off"
+            onChange={(e) => set("name", e.target.value)}
+            error={Boolean(errors.name)} helperText={errors.name} sx={inputSx}
           />
-        </Stack>
+        </Box>
 
-        {/* Name */}
-        <Typography fontSize={13} mb={1}>Name</Typography>
-        <TextField
-          fullWidth
-          size="small"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          sx={{ mb: 2 }}
-        />
+        <Box>
+          <Typography sx={fieldLabelSx}>Date of birth</Typography>
+          <TextField
+            fullWidth size="small" type="date" value={values.dob}
+            onChange={(e) => set("dob", e.target.value)}
+            InputLabelProps={{ shrink: true }} inputProps={{ max: new Date().toISOString().slice(0, 10) }} sx={inputSx}
+          />
+        </Box>
 
-        {/* DOB */}
-        <Typography fontSize={13} mb={1}>Date of birth</Typography>
-        <TextField
-          type="date"
-          fullWidth
-          size="small"
-          value={dob}
-          onChange={(e) => setDob(e.target.value)}
-          sx={{ mb: 2 }}
-        />
+        <Box>
+          <Typography sx={fieldLabelSx}>Gender</Typography>
+          <RadioGroup
+            row value={values.gender} sx={{ gap: 3 }}
+            onChange={(e) => set("gender", e.target.value as StudentFormValues["gender"])}
+          >
+            {(["Male", "Female"] as const).map((g) => (
+              <FormControlLabel
+                key={g} value={g}
+                control={<Radio size="small" sx={{ color: "var(--border-strong)", "&.Mui-checked": { color: "var(--primary)" }, p: 0.5 }} />}
+                label={<Typography fontSize={14} color="var(--text)">{g}</Typography>}
+                sx={{ m: 0, gap: 0.5 }}
+              />
+            ))}
+          </RadioGroup>
+        </Box>
 
-        {/* Gender */}
-        <Typography fontSize={13} mb={1}>Gender</Typography>
-        <RadioGroup row value={gender} onChange={(e) => setGender(e.target.value)}>
-          <FormControlLabel value="male" control={<Radio />} label="Male" />
-          <FormControlLabel value="female" control={<Radio />} label="Female" />
-        </RadioGroup>
+        {mode === "add" && groups && groups.length > 0 && (
+          <Box>
+            <Typography sx={fieldLabelSx}>Add to the group (optional)</Typography>
+            <TextField
+              select fullWidth size="small" value={values.groupId ?? ""} sx={inputSx}
+              onChange={(e) => set("groupId", e.target.value === "" ? null : Number(e.target.value))}
+              SelectProps={{ displayEmpty: true }}
+            >
+              <MenuItem value="" sx={{ fontSize: 14 }}><em>No group</em></MenuItem>
+              {groups.map((g) => (
+                <MenuItem key={g.id} value={g.id} sx={{ fontSize: 14 }}>{g.label}</MenuItem>
+              ))}
+            </TextField>
+          </Box>
+        )}
 
-        {/* Comment */}
-        <Typography fontSize={13} mt={2} mb={1}>Comment</Typography>
-        <TextField
-          fullWidth
-          multiline
-          rows={3}
-          value={comment}
-          onChange={(e) => setComment(e.target.value)}
-        />
-
-        {/* Submit */}
-        <Button
-          fullWidth
-          variant="contained"
-          onClick={handleSubmit}
-          sx={{
-            mt: 3,
-            py: 1.2,
-            bgcolor: "var(--primary)",
-            borderRadius: "10px",
-          }}
-        >
-          Submit
-        </Button>
+        <Box>
+          <Typography sx={fieldLabelSx}>Comment</Typography>
+          <TextField
+            fullWidth multiline minRows={3} size="small" value={values.comment}
+            onChange={(e) => set("comment", e.target.value)} sx={inputSx}
+          />
+        </Box>
       </Box>
+
+      <Stack
+        direction="row" gap={1.5}
+        sx={{ px: 3, py: 2, bgcolor: "var(--surface)", borderTop: "1px solid var(--border)", flexShrink: 0 }}
+      >
+        <Button
+          variant="contained" onClick={() => void handleSubmit()} disabled={saving}
+          sx={{ borderRadius: "10px", px: 4, py: 1.1, fontWeight: 600, fontSize: 14, textTransform: "none" }}
+        >
+          {saving ? "Saving..." : "Submit"}
+        </Button>
+        <Button onClick={onClose} sx={{ color: "var(--muted)", textTransform: "none" }}>Cancel</Button>
+      </Stack>
     </Drawer>
   );
 };
+
+/** Eski nom (components/index.ts orqali eksport qilingan) — yangi o'quvchi qo'shish drawer'i */
+export const AddStudentDrawer = (props: Omit<StudentFormDrawerProps, "mode">) => (
+  <StudentFormDrawer {...props} mode="add" />
+);

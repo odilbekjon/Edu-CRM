@@ -1,427 +1,349 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  Legend,
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  PieChart, Pie, Cell, Legend,
 } from "recharts";
 import { BsCashStack } from "react-icons/bs";
-import { expensesApi, errorMessage } from "../../../../api";
+import { FiTrash2 } from "react-icons/fi";
+import { expensesApi, errorMessage, type ApiExpense } from "../../../../api";
 import { useToast } from "../../../../Context/ToastContext";
+import { useAuth } from "../../../../Context/AuthContext";
+import { tr } from "../../../../i18n";
+import {
+  BTN_GHOST, BTN_PRIMARY, CARD_CLS, PAGE_SIZE, fmt, fmtDate, fmtUZS, localISO, monthStartISO, norm, useLoad,
+} from "../../lib";
+import { EmptyCell, Field, LoadState, PageTitle, Pager, SelectInput, StatCard, TextInput } from "../../ui";
 
-// ---------- Types ----------
-interface Expense {
-  id: number;
+const CATEGORIES = ["Rent", "Utilities", "Salary", "Marketing", "Food", "Transport", "Other"];
+const METHODS = ["Cash", "Card", "Bank account", "Click", "Payme", "Uzum", "Humo"];
+
+const EXPENSE_COLOR = "#f28b82";
+const REFUND_COLOR = "#f59e0b";
+
+const axisMoney = (v: number) => (v >= 1_000_000 ? `${+(v / 1_000_000).toFixed(1)}M` : v >= 1000 ? `${Math.round(v / 1000)}K` : String(v));
+const TOOLTIP_STYLE = { fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--ink)" };
+
+interface FormState {
   description: string;
   date: string;
   category: string;
   payee: string;
-  sum: number;
+  sum: string;
   methodPay: string;
-  type: "expense" | "refund";
+  kind: "expense" | "refund";
 }
+type FormErrors = Partial<Record<"description" | "date" | "category" | "sum" | "methodPay", string>>;
 
-const CATEGORIES = ["Rent", "Utilities", "Salary", "Marketing", "Food", "Transport", "Other"];
-const METHODS = ["Cash", "Plastic card", "Click", "Bank account", "Payme", "Uzum", "Humo"];
-
-// ---------- Helpers ----------
-const formatUZS = (n: number) =>
-  n.toLocaleString("uz-UZ") + " UZS";
-
-const toInputDate = (d: Date) =>
-  d.toLocaleDateString("ru-RU").replace(/\./g, "."); // DD.MM.YYYY
-
-const today = new Date();
-const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+const emptyForm = (): FormState => ({
+  description: "", date: localISO(), category: "", payee: "", sum: "", methodPay: "", kind: "expense",
+});
 
 export const TotalExpenses = () => {
-  // ---- State ----
   const { toast } = useToast();
-  const [expenses, setExpenses] = useState<Expense[]>([]);
-  const load = () =>
-    expensesApi
-      .list()
-      .then((rows) =>
-        setExpenses(
-          rows.map((r) => ({
-            id: r.id,
-            description: r.title,
-            date: r.date,
-            category: r.category,
-            payee: r.payee ?? "",
-            sum: r.amount,
-            methodPay: r.method,
-            type: r.kind,
-          })),
-        ),
-      )
-      .catch((e) => toast(errorMessage(e), "error"));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, []);
+  const { user } = useAuth();
+  const canDelete = user?.role === "ceo" || user?.role === "admin";
+
+  const { data, loading, error, reload } = useLoad(() => expensesApi.list());
+  const expenses = useMemo(() => data ?? [], [data]);
 
   // ---- New expense form ----
-  const [form, setForm] = useState({
-    description: "",
-    date: toInputDate(today),
-    category: "",
-    payee: "",
-    sum: "",
-    methodPay: "",
-  });
+  const [form, setForm] = useState<FormState>(emptyForm);
+  const [errors, setErrors] = useState<FormErrors>({});
+  const [saving, setSaving] = useState(false);
+  const setField = <K extends keyof FormState>(k: K, v: FormState[K]) => {
+    setForm((f) => ({ ...f, [k]: v }));
+    if (k in errors) setErrors((e) => ({ ...e, [k]: undefined }));
+  };
 
   // ---- Filters ----
-  const [filters, setFilters] = useState({
-    dateFrom: toInputDate(firstOfMonth),
-    dateTo: toInputDate(today),
-    description: "",
-    category: "",
-    payee: "",
-    methodPay: "",
-    staffName: "",
-  });
+  const defaultFrom = monthStartISO();
+  const defaultTo = localISO();
+  const [dateFrom, setDateFrom] = useState(defaultFrom);
+  const [dateTo, setDateTo] = useState(defaultTo);
+  const [description, setDescription] = useState("");
+  const [category, setCategory] = useState("");
+  const [payee, setPayee] = useState("");
+  const [methodPay, setMethodPay] = useState("");
+  const [page, setPage] = useState(1);
 
-  const [activeFilters, setActiveFilters] = useState({ ...filters });
+  useEffect(() => {
+    setPage(1);
+  }, [dateFrom, dateTo, description, category, payee, methodPay]);
 
-  // ---- Derived data ----
-  const filtered = expenses.filter((e) => {
-    const d = new Date(e.date);
-    const [fd, fm, fy] = activeFilters.dateFrom.split(".").map(Number);
-    const [td, tm, ty] = activeFilters.dateTo.split(".").map(Number);
-    const from = new Date(fy, fm - 1, fd);
-    const to = new Date(ty, tm - 1, td);
-    if (d < from || d > to) return false;
-    if (
-      activeFilters.description &&
-      !e.description.toLowerCase().includes(activeFilters.description.toLowerCase())
-    )
-      return false;
-    if (activeFilters.category && e.category !== activeFilters.category) return false;
-    if (
-      activeFilters.payee &&
-      !e.payee.toLowerCase().includes(activeFilters.payee.toLowerCase())
-    )
-      return false;
-    if (activeFilters.methodPay && e.methodPay !== activeFilters.methodPay) return false;
-    return true;
-  });
+  const categoryOptions = useMemo(() => [...new Set([...CATEGORIES, ...expenses.map((e) => e.category)])], [expenses]);
+  const methodOptions = useMemo(() => [...new Set([...METHODS, ...expenses.map((e) => e.method)])], [expenses]);
 
-  const totalExpenses = filtered
-    .filter((e) => e.type === "expense")
-    .reduce((a, e) => a + e.sum, 0);
-
-  const totalRefunds = filtered
-    .filter((e) => e.type === "refund")
-    .reduce((a, e) => a + e.sum, 0);
-
-  // Bar chart — group by month
-  const barData = (() => {
-    const map: Record<string, number> = {};
-    filtered.forEach((e) => {
-      const d = new Date(e.date);
-      const key = d.toLocaleString("en-US", { year: "numeric", month: "short" });
-      map[key] = (map[key] || 0) + (e.type === "expense" ? e.sum : 0);
+  const filtered = useMemo(() => {
+    const d = norm(description), p = norm(payee);
+    return expenses.filter((e) => {
+      if (dateFrom && e.date < dateFrom) return false;
+      if (dateTo && e.date > dateTo) return false;
+      if (d && !e.title.toLowerCase().includes(d)) return false;
+      if (category && e.category !== category) return false;
+      if (p && !(e.payee ?? "").toLowerCase().includes(p)) return false;
+      if (methodPay && e.method !== methodPay) return false;
+      return true;
     });
-    return Object.entries(map).map(([name, value]) => ({ name, value }));
-  })();
+  }, [expenses, dateFrom, dateTo, description, category, payee, methodPay]);
 
-  // Pie chart — refund vs expense
+  const totalExpenses = filtered.filter((e) => e.kind === "expense").reduce((a, e) => a + e.amount, 0);
+  const totalRefunds = filtered.filter((e) => e.kind === "refund").reduce((a, e) => a + e.amount, 0);
+
+  // Bar chart — oylar bo'yicha (xronologik tartibda)
+  const barData = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const e of filtered) {
+      if (e.kind !== "expense") continue;
+      const k = e.date.slice(0, 7);
+      map.set(k, (map.get(k) ?? 0) + e.amount);
+    }
+    return [...map].sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => ({ name, value }));
+  }, [filtered]);
+
   const pieData = [
     { name: "expense", value: totalExpenses },
     { name: "refund", value: totalRefunds },
   ].filter((d) => d.value > 0);
 
+  // Jadval: sana bo'yicha kamayish tartibida
+  const sorted = useMemo(() => [...filtered].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id), [filtered]);
+  const pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const curPage = Math.min(page, pages);
+  const pageRows = sorted.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
+
+  const resetFilters = () => {
+    setDateFrom(defaultFrom); setDateTo(defaultTo);
+    setDescription(""); setCategory(""); setPayee(""); setMethodPay("");
+  };
+
   // ---- Submit expense ----
-  const handleSubmit = async () => {
-    if (!form.description || !form.category || !form.sum || !form.methodPay) return;
-    const [d, m, y] = form.date.split(".").map(Number);
+  const handleSubmit = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const next: FormErrors = {};
+    if (form.description.trim().length < 2) next.description = "Required";
+    if (!form.date) next.date = "Required";
+    if (!form.category) next.category = "Required";
+    if (!(Number(form.sum) > 0)) next.sum = "Enter an amount greater than 0";
+    if (!form.methodPay) next.methodPay = "Required";
+    setErrors(next);
+    if (Object.keys(next).length) return;
+
+    setSaving(true);
     try {
       await expensesApi.create({
-        title: form.description,
+        title: form.description.trim(),
         category: form.category,
-        payee: form.payee || undefined,
+        payee: form.payee.trim() || undefined,
         amount: Number(form.sum),
         method: form.methodPay,
-        date: `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`,
+        date: form.date,
+        kind: form.kind,
       });
       toast("Xarajat qo'shildi", "success");
-      setForm({ description: "", date: toInputDate(today), category: "", payee: "", sum: "", methodPay: "" });
-      load();
+      setForm(emptyForm());
+      setErrors({});
+      reload();
     } catch (e) {
       toast(errorMessage(e), "error");
+    } finally {
+      setSaving(false);
     }
   };
 
-  // ---- Styles (inline-ish via Tailwind) ----
-  const inputCls =
-    "w-full border border-line rounded px-3 py-1.5 text-sm focus:outline-none focus:border-blue-400 bg-surface";
-  const labelCls = "block text-sm font-medium text-body mb-1";
+  const handleDelete = async (e: ApiExpense) => {
+    if (!window.confirm(tr("Bu xarajatni o'chirasizmi?"))) return;
+    try {
+      await expensesApi.remove(e.id);
+      toast("O'chirildi", "success");
+      reload();
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    }
+  };
+
+  const cols = canDelete ? 8 : 7;
+  const th = "px-3 py-3 text-left text-xs font-semibold text-muted uppercase tracking-wide whitespace-nowrap";
 
   return (
-    <div className="min-h-screen p-6 font-sans">
-      {/* Page title */}
-      <h1 className="text-2xl font-semibold text-ink mb-4">Total Expenses</h1>
+    <div className="p-4 sm:p-6">
+      <PageTitle title="Total Expenses" />
 
-      <div className="flex gap-4">
-        {/* ===== Left: charts + filters ===== */}
-        <div className="flex-1 flex flex-col gap-4">
-          {/* Summary card */}
-          <div className="bg-surface rounded-lg shadow-sm border border-line px-6 py-4 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="w-1 h-8 bg-blue-500 rounded-full mr-1" />
-              <span className="text-body font-medium">
-                Total expenses: {formatUZS(totalExpenses)}
-              </span>
-            </div>
-            <BsCashStack className="text-blue-400 text-2xl" />
+      <LoadState loading={loading} error={error} onRetry={reload} hasData={!!data} />
+
+      <div className="flex flex-col xl:flex-row gap-4 items-start">
+        {/* ===== Left: summary, charts, filters, table ===== */}
+        <div className="w-full xl:flex-1 min-w-0 flex flex-col gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <StatCard
+              label="Total expenses"
+              value={<span className="text-2xl">{fmtUZS(totalExpenses)}</span>}
+              icon={<BsCashStack size={26} />}
+            />
+            <StatCard
+              label="Refunds"
+              tone="danger"
+              value={<span className="text-2xl">{fmtUZS(totalRefunds)}</span>}
+              icon={<BsCashStack size={26} />}
+            />
           </div>
 
           {/* Charts row */}
-          <div className="grid grid-cols-2 gap-4">
-            {/* Bar Chart */}
-            <div className="bg-surface rounded-lg shadow-sm border border-line p-4">
-              <ResponsiveContainer width="100%" height={280}>
-                <BarChart data={barData} margin={{ top: 10, right: 10, bottom: 0, left: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                  <XAxis dataKey="name" tick={{ fontSize: 12 }} axisLine={false} tickLine={false} />
-                  <YAxis
-                    tickFormatter={(v) => v.toLocaleString()}
-                    tick={{ fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip formatter={(v) => formatUZS(Number(v))} />
-                  <Legend
-                    formatter={() => "Total Expenses"}
-                    iconType="square"
-                    iconSize={10}
-                    wrapperStyle={{ fontSize: 12 }}
-                  />
-                  <Bar dataKey="value" fill="#f28b82" radius={[2, 2, 0, 0]} name="Total Expenses" />
-                </BarChart>
-              </ResponsiveContainer>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className={`${CARD_CLS} p-4 min-w-0`}>
+              <p className="text-xs text-muted font-medium mb-2">Expenses by month</p>
+              {barData.length === 0 ? (
+                <div className="flex items-center justify-center text-sm text-muted" style={{ height: 240 }}>No data</div>
+              ) : (
+                <ResponsiveContainer width="100%" height={240}>
+                  <BarChart data={barData} margin={{ top: 10, right: 10, bottom: 0, left: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                    <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
+                    <YAxis tickFormatter={axisMoney} tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} width={44} />
+                    <Tooltip formatter={(v) => fmtUZS(Number(v))} contentStyle={TOOLTIP_STYLE} cursor={{ fill: "var(--surface-2)" }} />
+                    <Bar dataKey="value" fill={EXPENSE_COLOR} radius={[3, 3, 0, 0]} name="Total Expenses" />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </div>
 
-            {/* Pie Chart */}
-            <div className="bg-surface rounded-lg shadow-sm border border-line p-4 flex items-center justify-center">
-              <ResponsiveContainer width="100%" height={280}>
-                <PieChart>
-                  <Pie
-                    data={pieData.length ? pieData : [{ name: "refund", value: 1 }]}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={0}
-                    outerRadius={120}
-                    dataKey="value"
-                    startAngle={90}
-                    endAngle={-270}
-                  >
-                    {(pieData.length ? pieData : [{ name: "refund", value: 1 }]).map(
-                      (entry, index) => (
-                        <Cell
-                          key={index}
-                          fill={entry.name === "expense" ? "#f28b82" : "#FFA500"}
-                        />
-                      )
-                    )}
-                  </Pie>
-                  <Legend
-                    formatter={(value) => value}
-                    iconType="square"
-                    iconSize={10}
-                    wrapperStyle={{ fontSize: 12 }}
-                  />
-                  <Tooltip formatter={(v) => formatUZS(Number(v))} />
-                </PieChart>
-              </ResponsiveContainer>
+            <div className={`${CARD_CLS} p-4 min-w-0`}>
+              <p className="text-xs text-muted font-medium mb-2">Expenses vs refunds</p>
+              {pieData.length === 0 ? (
+                <div className="flex items-center justify-center text-sm text-muted" style={{ height: 240 }}>No data</div>
+              ) : (
+                <ResponsiveContainer width="100%" height={240}>
+                  <PieChart>
+                    <Pie data={pieData} cx="50%" cy="50%" outerRadius={90} dataKey="value" startAngle={90} endAngle={-270} stroke="var(--surface)">
+                      {pieData.map((entry) => (
+                        <Cell key={entry.name} fill={entry.name === "expense" ? EXPENSE_COLOR : REFUND_COLOR} />
+                      ))}
+                    </Pie>
+                    <Legend iconType="square" iconSize={10} wrapperStyle={{ fontSize: 12 }} />
+                    <Tooltip formatter={(v) => fmtUZS(Number(v))} contentStyle={TOOLTIP_STYLE} />
+                  </PieChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </div>
 
           {/* ===== Filter panel ===== */}
-          <div className="bg-surface rounded-lg shadow-sm border border-line px-6 py-4">
-            <div className="grid grid-cols-6 gap-3 items-end">
-              <div>
-                <label className={labelCls}>
-                  Date from <span className="text-red-500">*</span>
-                </label>
-                <div className="relative">
-                  <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted text-sm">📅</span>
-                  <input
-                    type="text"
-                    className={inputCls + " pl-7"}
-                    value={filters.dateFrom}
-                    onChange={(e) => setFilters((f) => ({ ...f, dateFrom: e.target.value }))}
-                    placeholder="DD.MM.YYYY"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className={labelCls}>
-                  Date to <span className="text-red-500">*</span>
-                </label>
-                <div className="relative">
-                  <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted text-sm">📅</span>
-                  <input
-                    type="text"
-                    className={inputCls + " pl-7"}
-                    value={filters.dateTo}
-                    onChange={(e) => setFilters((f) => ({ ...f, dateTo: e.target.value }))}
-                    placeholder="DD.MM.YYYY"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className={labelCls}>Description</label>
-                <input
-                  type="text"
-                  className={inputCls}
-                  value={filters.description}
-                  onChange={(e) => setFilters((f) => ({ ...f, description: e.target.value }))}
-                />
-              </div>
-              <div>
-                <label className={labelCls}>Select category</label>
-                <select
-                  className={inputCls}
-                  value={filters.category}
-                  onChange={(e) => setFilters((f) => ({ ...f, category: e.target.value }))}
-                >
-                  <option value="">Select</option>
-                  {CATEGORIES.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className={labelCls}>Payee</label>
-                <input
-                  type="text"
-                  className={inputCls}
-                  value={filters.payee}
-                  onChange={(e) => setFilters((f) => ({ ...f, payee: e.target.value }))}
-                />
-              </div>
-              <div>
-                <label className={labelCls}>Method pay</label>
-                <select
-                  className={inputCls}
-                  value={filters.methodPay}
-                  onChange={(e) => setFilters((f) => ({ ...f, methodPay: e.target.value }))}
-                >
-                  <option value="">Select</option>
-                  {METHODS.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-              </div>
+          <div className={`${CARD_CLS} px-5 py-4`}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
+              <Field label="Date from"><TextInput type="date" value={dateFrom} onChange={setDateFrom} max={dateTo || undefined} /></Field>
+              <Field label="Date to"><TextInput type="date" value={dateTo} onChange={setDateTo} min={dateFrom || undefined} /></Field>
+              <Field label="Description"><TextInput value={description} onChange={setDescription} placeholder="Search..." /></Field>
+              <Field label="Select category"><SelectInput value={category} onChange={setCategory} options={categoryOptions} /></Field>
+              <Field label="Payee"><TextInput value={payee} onChange={setPayee} /></Field>
+              <Field label="Method pay"><SelectInput value={methodPay} onChange={setMethodPay} options={methodOptions} /></Field>
             </div>
+            <div className="mt-3 flex justify-end">
+              <button type="button" onClick={resetFilters} className={BTN_GHOST}>Reset</button>
+            </div>
+          </div>
 
-            {/* Second row */}
-            <div className="grid grid-cols-6 gap-3 items-end mt-3">
-              <div>
-                <label className={labelCls}>Staff Name</label>
-                <select
-                  className={inputCls}
-                  value={filters.staffName}
-                  onChange={(e) => setFilters((f) => ({ ...f, staffName: e.target.value }))}
-                >
-                  <option value="">Select</option>
-                  <option>Kamoliddin</option>
-                  <option>Aziz</option>
-                </select>
-              </div>
-              <div className="flex items-end">
-                <button
-                  className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-5 py-1.5 rounded transition-colors"
-                  onClick={() => setActiveFilters({ ...filters })}
-                >
-                  Filter
-                </button>
-              </div>
+          {/* ===== Table ===== */}
+          <div className={`${CARD_CLS} overflow-hidden`}>
+            <div className="overflow-x-auto">
+              <table className="min-w-[720px] w-full text-sm">
+                <thead>
+                  <tr className="border-b border-line bg-surface2">
+                    <th className={th}>Date</th>
+                    <th className={th}>Description</th>
+                    <th className={th}>Category</th>
+                    <th className={th}>Payee</th>
+                    <th className={th}>Method pay</th>
+                    <th className={th + " text-right"}>Sum</th>
+                    <th className={th}>Type</th>
+                    {canDelete && <th className={th + " text-center"}>Actions</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageRows.map((e) => (
+                    <tr key={e.id} className="border-b border-line last:border-0 hover:bg-surface2 transition-colors">
+                      <td className="px-3 py-2.5 whitespace-nowrap text-body">{fmtDate(e.date)}</td>
+                      <td className="px-3 py-2.5 text-ink font-medium">
+                        {e.title}
+                        {e.comment && <div className="text-[11px] text-muted font-normal">{e.comment}</div>}
+                      </td>
+                      <td className="px-3 py-2.5 text-body">{e.category}</td>
+                      <td className="px-3 py-2.5 text-body">{e.payee || "—"}</td>
+                      <td className="px-3 py-2.5 text-body whitespace-nowrap">{e.method}</td>
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap font-semibold text-ink">{fmt(e.amount)} <span className="text-[11px] text-muted font-normal">UZS</span></td>
+                      <td className="px-3 py-2.5">
+                        <span
+                          className="text-[11px] px-2 py-0.5 rounded font-medium"
+                          style={{
+                            background: e.kind === "refund" ? "rgba(245,158,11,.15)" : "rgba(242,139,130,.18)",
+                            color: e.kind === "refund" ? "#b45309" : "#c0392b",
+                          }}
+                        >
+                          {e.kind === "refund" ? "Refund" : "Expense"}
+                        </span>
+                      </td>
+                      {canDelete && (
+                        <td className="px-3 py-2.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(e)}
+                            title="Delete"
+                            aria-label="Delete"
+                            className="text-red-400 hover:text-red-600 p-1 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                          >
+                            <FiTrash2 size={16} />
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                  {pageRows.length === 0 && !loading && <EmptyCell cols={cols} text="No expenses found" />}
+                </tbody>
+              </table>
             </div>
+            <Pager page={curPage} pageSize={PAGE_SIZE} total={sorted.length} onPage={setPage} noun="expenses" />
           </div>
         </div>
 
         {/* ===== Right: New expense form ===== */}
-        <div className="w-72 bg-surface rounded-lg shadow-sm border border-line px-5 py-5 flex flex-col gap-4 self-start">
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className={`w-full xl:w-80 xl:shrink-0 ${CARD_CLS} px-5 py-5 flex flex-col gap-4 xl:sticky xl:top-4`}
+        >
           <h2 className="text-base font-semibold text-ink">New expense</h2>
 
-          <div>
-            <label className={labelCls}>
-              Description <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="text"
-              className={inputCls}
-              value={form.description}
-              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+          <Field label="Description" required error={errors.description}>
+            <TextInput value={form.description} onChange={(v) => setField("description", v)} invalid={!!errors.description} />
+          </Field>
+
+          <Field label="Date" required error={errors.date}>
+            <TextInput type="date" value={form.date} onChange={(v) => setField("date", v)} invalid={!!errors.date} />
+          </Field>
+
+          <Field label="Category" required error={errors.category}>
+            <SelectInput value={form.category} onChange={(v) => setField("category", v)} options={categoryOptions} invalid={!!errors.category} />
+          </Field>
+
+          <Field label="Type">
+            <SelectInput
+              value={form.kind}
+              onChange={(v) => setField("kind", v === "refund" ? "refund" : "expense")}
+              options={[{ value: "expense", label: "Expense" }, { value: "refund", label: "Refund" }]}
+              noEmpty
             />
-          </div>
+          </Field>
 
-          <div>
-            <label className={labelCls}>
-              Date <span className="text-red-500">*</span>
-            </label>
-            <div className="relative">
-              <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted text-sm">📅</span>
-              <input
-                type="text"
-                className={inputCls + " pl-7"}
-                value={form.date}
-                onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
-                placeholder="DD.MM.YYYY"
-              />
-            </div>
-          </div>
+          <Field label="Payee">
+            <TextInput value={form.payee} onChange={(v) => setField("payee", v)} />
+          </Field>
 
-          <div>
-            <label className={labelCls}>
-              Category <span className="text-red-500">*</span>
-            </label>
-            <select
-              className={inputCls}
-              value={form.category}
-              onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
-            >
-              <option value="">Select</option>
-              {CATEGORIES.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          </div>
+          <Field label="Sum" required error={errors.sum}>
+            <TextInput type="number" min="0" value={form.sum} onChange={(v) => setField("sum", v)} invalid={!!errors.sum} />
+          </Field>
 
-          <div>
-            <label className={labelCls}>Payee</label>
-            <input
-              type="text"
-              className={inputCls}
-              value={form.payee}
-              onChange={(e) => setForm((f) => ({ ...f, payee: e.target.value }))}
-            />
-          </div>
-
-          <div>
-            <label className={labelCls}>
-              Sum <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="number"
-              className={inputCls}
-              value={form.sum}
-              onChange={(e) => setForm((f) => ({ ...f, sum: e.target.value }))}
-            />
-          </div>
-
-          <div>
-            <label className={labelCls}>
+          <fieldset>
+            <legend className="block text-[11px] text-muted font-medium mb-1">
               Method pay <span className="text-red-500">*</span>
-            </label>
+            </legend>
             <div className="grid grid-cols-2 gap-x-4 gap-y-2 mt-1">
               {METHODS.map((m) => (
                 <label key={m} className="flex items-center gap-2 text-sm text-body cursor-pointer">
@@ -430,22 +352,20 @@ export const TotalExpenses = () => {
                     name="methodPay"
                     value={m}
                     checked={form.methodPay === m}
-                    onChange={() => setForm((f) => ({ ...f, methodPay: m }))}
-                    className="accent-blue-600"
+                    onChange={() => setField("methodPay", m)}
+                    className="accent-[color:var(--primary)]"
                   />
                   {m}
                 </label>
               ))}
             </div>
-          </div>
+            {errors.methodPay && <span className="block text-[11px] text-red-500 mt-1">{errors.methodPay}</span>}
+          </fieldset>
 
-          <button
-            className="mt-1 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-5 py-2 rounded transition-colors self-start"
-            onClick={handleSubmit}
-          >
+          <button type="submit" disabled={saving} className={BTN_PRIMARY + " self-start !px-6 !py-2 !text-sm"}>
             Submit
           </button>
-        </div>
+        </form>
       </div>
     </div>
   );

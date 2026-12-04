@@ -1,68 +1,84 @@
-import { useEffect, useMemo, useState } from "react";
-import { Box, Paper, Stack, TextField, Typography } from "@mui/material";
-import { BoldTabs } from "../../components/BoldTabs";
+import { useMemo, useState } from "react";
 import { Category, Expense, Income } from "./components";
-import { expensesApi, paymentsApi, errorMessage, type ApiExpense, type ApiPayment } from "../../api";
-import { useToast } from "../../Context/ToastContext";
+import { expensesApi, paymentsApi } from "../../api";
+import { useAuth } from "../../Context/AuthContext";
+import { fmtUZS, monthKey, monthRange, useLoad } from "../Finance/lib";
+import { LoadState, StatCard, TextInput } from "../Finance/ui";
+
+type TabKey = "income" | "category" | "expense";
+const TABS: Array<{ key: TabKey; label: string }> = [
+  { key: "income", label: "Income" },
+  { key: "category", label: "Category" },
+  { key: "expense", label: "Expense" },
+];
 
 /** Oy bo'yicha daromad/xarajat ko'rinishi. Ma'lumotlar backenddan keladi. */
 export const Budget = () => {
-  const { toast } = useToast();
-  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
-  const [payments, setPayments] = useState<ApiPayment[]>([]);
-  const [expenses, setExpenses] = useState<ApiExpense[]>([]);
+  const { user } = useAuth();
+  const canDelete = user?.role === "ceo" || user?.role === "admin";
+  const [month, setMonth] = useState(monthKey());
+  const [tab, setTab] = useState<TabKey>("income");
 
-  useEffect(() => {
-    const from = `${month}-01`;
-    const to = `${month}-31`;
-    Promise.all([paymentsApi.list({ from, to }), expensesApi.list({ from, to })])
-      .then(([p, e]) => {
-        setPayments(p);
-        setExpenses(e);
-      })
-      .catch((e) => toast(errorMessage(e), "error"));
-  }, [month, toast]);
+  const { data, loading, error, reload } = useLoad(async () => {
+    const { from, to } = monthRange(month);
+    const [payments, expenses] = await Promise.all([paymentsApi.list({ from, to }), expensesApi.list({ from, to })]);
+    return { payments, expenses };
+  }, [month]);
+
+  const payments = useMemo(() => data?.payments ?? [], [data]);
+  const expenses = useMemo(() => data?.expenses ?? [], [data]);
 
   const income = useMemo(() => payments.reduce((s, p) => s + p.amount, 0), [payments]);
-  const spent = useMemo(
-    () => expenses.filter((e) => e.kind === "expense").reduce((s, e) => s + e.amount, 0),
-    [expenses],
-  );
-  const fmt = (n: number) => `${n.toLocaleString("ru-RU")} UZS`;
+  // Xarajat ham, qaytarilgan pul ham (refund) kassadan chiqqan pul hisoblanadi — Finance → All payments bilan bir xil
+  const spent = useMemo(() => expenses.reduce((s, e) => s + e.amount, 0), [expenses]);
+  const balance = income - spent;
 
   return (
-    <Box sx={{ p: { xs: 2, md: 3 } }}>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={2} sx={{ mb: 3 }}>
-        <Typography variant="h5">Budget</Typography>
-        <TextField
-          type="month"
-          size="small"
-          value={month}
-          onChange={(e) => e.target.value && setMonth(e.target.value)}
-          sx={{ bgcolor: "var(--surface)", borderRadius: 2.5 }}
+    <div className="p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <h1 className="text-xl sm:text-2xl font-bold text-ink">Budget</h1>
+        <div className="w-44">
+          <TextInput type="month" ariaLabel="Month" value={month} onChange={(v) => v && setMonth(v)} />
+        </div>
+      </div>
+
+      <LoadState loading={loading} error={error} onRetry={reload} hasData={!!data} />
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+        <StatCard label="Income" tone="success" value={<span className="text-2xl">{fmtUZS(income)}</span>} />
+        <StatCard label="Expenses" tone="danger" value={<span className="text-2xl">{fmtUZS(spent)}</span>} />
+        <StatCard
+          label="Balance"
+          tone={balance >= 0 ? "primary" : "danger"}
+          value={<span className="text-2xl">{fmtUZS(balance)}</span>}
         />
-      </Stack>
+      </div>
 
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, gap: 2, mb: 3 }}>
-        {[
-          { label: "Income", value: fmt(income), color: "#16a34a" },
-          { label: "Expenses", value: fmt(spent), color: "#e5484d" },
-          { label: "Balance", value: fmt(income - spent), color: income - spent >= 0 ? "var(--primary)" : "#e5484d" },
-        ].map((c) => (
-          <Paper key={c.label} elevation={0} sx={{ p: 2.5, border: "1px solid var(--border)", borderRadius: "16px" }}>
-            <Typography sx={{ color: "var(--muted)", fontSize: 13, fontWeight: 500 }}>{c.label}</Typography>
-            <Typography sx={{ fontSize: 24, fontWeight: 800, color: c.color, letterSpacing: "-0.02em" }}>{c.value}</Typography>
-          </Paper>
-        ))}
-      </Box>
+      <div role="tablist" aria-label="Budget" className="flex gap-1 overflow-x-auto mb-5 border-b border-line">
+        {TABS.map((t) => {
+          const active = tab === t.key;
+          return (
+            <button
+              key={t.key}
+              role="tab"
+              type="button"
+              aria-selected={active}
+              onClick={() => setTab(t.key)}
+              className={`px-4 py-2.5 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--primary)] rounded-t ${
+                active ? "border-[color:var(--primary)] text-[color:var(--primary)]" : "border-transparent text-muted hover:text-ink"
+              }`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
 
-      <BoldTabs
-        tabs={[
-          { label: "Income", value: "income", children: <Income payments={payments} /> },
-          { label: "Category", value: "category", children: <Category expenses={expenses} /> },
-          { label: "Expense", value: "expense", children: <Expense expenses={expenses} /> },
-        ]}
-      />
-    </Box>
+      <div role="tabpanel">
+        {tab === "income" && <Income payments={payments} />}
+        {tab === "category" && <Category expenses={expenses} />}
+        {tab === "expense" && <Expense expenses={expenses} month={month} canDelete={canDelete} onChanged={reload} />}
+      </div>
+    </div>
   );
 };

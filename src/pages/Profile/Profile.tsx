@@ -1,33 +1,23 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import {
-  Box, Typography, Avatar, Chip, Modal, TextField, Button, IconButton, Paper,
+  Box, Typography, Avatar, Chip, Dialog, DialogTitle, DialogContent, DialogActions, TextField, Button, IconButton, Paper,
 } from "@mui/material";
 import { FiEdit2, FiLock } from "react-icons/fi";
 import { authApi, errorMessage, formatPhone } from "../../api";
 import { useAuth } from "../../Context/AuthContext";
 import { useToast } from "../../Context/ToastContext";
 
-const modalStyle = {
-  position: "absolute" as const,
-  top: "50%",
-  left: "50%",
-  transform: "translate(-50%, -50%)",
-  width: 440,
-  maxWidth: "92vw",
-  bgcolor: "background.paper",
-  borderRadius: 4,
-  boxShadow: 24,
-  p: 4,
-};
-
 const ROLE_LABEL: Record<string, string> = {
   ceo: "CEO", admin: "Administrator", manager: "Manager", accountant: "Cashier", teacher: "Teacher",
 };
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_PASSWORD = 8;
+
 const Field = ({ label, value }: { label: string; value: string }) => (
-  <Box sx={{ mb: 2 }}>
+  <Box sx={{ mb: 2, "&:last-of-type": { mb: 0 } }}>
     <Typography sx={{ color: "var(--muted)", fontSize: 12.5, fontWeight: 500, mb: 0.25 }}>{label}</Typography>
-    <Typography sx={{ fontWeight: 600, fontSize: 15 }}>{value || "—"}</Typography>
+    <Typography sx={{ fontWeight: 600, fontSize: 15, overflowWrap: "anywhere" }}>{value || "—"}</Typography>
   </Box>
 );
 
@@ -44,12 +34,28 @@ const ProfilePage = () => {
 
   if (!user) return null;
 
+  // ── Tekshiruvlar (xato matni maydon tagida ko'rinadi) ──
+  const nameError = form.fullName.trim().length < 2 ? "Ism kamida 2 belgidan iborat bo'lishi kerak" : "";
+  const emailError = form.email.trim() && !EMAIL_RE.test(form.email.trim()) ? "Email manzili noto'g'ri" : "";
+  const editValid = !nameError && !emailError;
+
+  const nextError = pass.next && pass.next.length < MIN_PASSWORD ? "Parol kamida 8 belgidan iborat bo'lishi kerak" : "";
+  const repeatError = pass.repeat && pass.repeat !== pass.next ? "Yangi parollar mos kelmadi" : "";
+  const passValid = !!pass.current && pass.next.length >= MIN_PASSWORD && pass.next === pass.repeat;
+
   const openEdit = () => {
     setForm({ fullName: user.fullName, email: user.email ?? "", telegram: user.telegram ?? "" });
     setEditOpen(true);
   };
 
-  const saveProfile = async () => {
+  const closePass = () => {
+    setPassOpen(false);
+    setPass({ current: "", next: "", repeat: "" });
+  };
+
+  const saveProfile = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editValid || saving) return;
     setSaving(true);
     try {
       const { user: updated } = await authApi.updateMe({
@@ -60,26 +66,23 @@ const ProfilePage = () => {
       setUser(updated);
       toast("Profil yangilandi", "success");
       setEditOpen(false);
-    } catch (e) {
-      toast(errorMessage(e), "error");
+    } catch (err) {
+      toast(errorMessage(err), "error");
     } finally {
       setSaving(false);
     }
   };
 
-  const savePassword = async () => {
-    if (pass.next !== pass.repeat) {
-      toast("Yangi parollar mos kelmadi", "warning");
-      return;
-    }
+  const savePassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!passValid || saving) return;
     setSaving(true);
     try {
       await authApi.changePassword(pass.current, pass.next);
       toast("Parol o'zgartirildi", "success");
-      setPass({ current: "", next: "", repeat: "" });
-      setPassOpen(false);
-    } catch (e) {
-      toast(errorMessage(e), "error");
+      closePass();
+    } catch (err) {
+      toast(errorMessage(err), "error");
     } finally {
       setSaving(false);
     }
@@ -87,29 +90,28 @@ const ProfilePage = () => {
 
   return (
     <Box sx={{ p: { xs: 2, md: 3 }, minHeight: "100%" }}>
-      <Typography variant="h5" sx={{ mb: 2.5 }}>My profile</Typography>
+      <Typography variant="h5" component="h1" sx={{ mb: 2.5 }}>My profile</Typography>
 
-      <Paper elevation={0} sx={{ maxWidth: 520, p: 3.5, border: "1px solid var(--border)", borderRadius: "18px", position: "relative" }}>
-        <Box sx={{ position: "absolute", top: 20, right: 20, display: "flex", gap: 1 }}>
-          <IconButton onClick={() => setPassOpen(true)} title="Change password" sx={{ border: "1px solid var(--border)", color: "var(--muted)" }}>
-            <FiLock size={16} />
-          </IconButton>
-          <IconButton onClick={openEdit} title="Edit" sx={{ border: "1px solid var(--border)", color: "var(--primary)" }}>
-            <FiEdit2 size={16} />
-          </IconButton>
-        </Box>
-
-        <Box sx={{ display: "flex", alignItems: "center", gap: 2, mb: 3 }}>
+      <Paper elevation={0} sx={{ maxWidth: 560, width: "100%", p: { xs: 2.5, sm: 3.5 }, border: "1px solid var(--border)", borderRadius: "18px", background: "var(--surface)" }}>
+        <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 2, mb: 3 }}>
           <Avatar sx={{ width: 72, height: 72, bgcolor: "var(--primary)", fontSize: 28, fontWeight: 700 }}>
             {user.fullName.charAt(0).toUpperCase()}
           </Avatar>
-          <Box>
-            <Typography variant="h6">{user.fullName}</Typography>
+          <Box sx={{ flex: 1, minWidth: 140 }}>
+            <Typography variant="h6" sx={{ overflowWrap: "anywhere" }}>{user.fullName}</Typography>
             <Chip
               label={ROLE_LABEL[user.role] ?? user.role}
               size="small"
               sx={{ mt: 0.5, bgcolor: "var(--primary-tint)", color: "var(--primary)", fontWeight: 600 }}
             />
+          </Box>
+          <Box sx={{ display: "flex", gap: 1, ml: "auto" }}>
+            <IconButton onClick={() => setPassOpen(true)} title="Change password" aria-label="Change password" sx={{ border: "1px solid var(--border)", color: "var(--muted)" }}>
+              <FiLock size={16} />
+            </IconButton>
+            <IconButton onClick={openEdit} title="Edit" aria-label="Edit" sx={{ border: "1px solid var(--border)", color: "var(--primary)" }}>
+              <FiEdit2 size={16} />
+            </IconButton>
           </Box>
         </Box>
 
@@ -121,32 +123,58 @@ const ProfilePage = () => {
       </Paper>
 
       {/* Edit */}
-      <Modal open={editOpen} onClose={() => setEditOpen(false)}>
-        <Box sx={modalStyle}>
-          <Typography variant="h6" gutterBottom>Edit profile</Typography>
-          <TextField fullWidth label="Full name" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} margin="normal" size="small" />
-          <TextField fullWidth label="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} margin="normal" size="small" />
-          <TextField fullWidth label="Telegram" value={form.telegram} onChange={(e) => setForm({ ...form, telegram: e.target.value })} margin="normal" size="small" />
-          <Box sx={{ display: "flex", gap: 1.5, mt: 3 }}>
-            <Button variant="outlined" fullWidth onClick={() => setEditOpen(false)}>Cancel</Button>
-            <Button variant="contained" fullWidth onClick={saveProfile} disabled={saving || form.fullName.trim().length < 2}>Save</Button>
-          </Box>
+      <Dialog open={editOpen} onClose={() => !saving && setEditOpen(false)} fullWidth maxWidth="xs">
+        <Box component="form" onSubmit={saveProfile} noValidate>
+          <DialogTitle>Edit profile</DialogTitle>
+          <DialogContent>
+            <TextField
+              fullWidth autoFocus label="Full name" margin="normal" size="small" value={form.fullName}
+              onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+              error={!!nameError} helperText={nameError}
+            />
+            <TextField
+              fullWidth label="Email" type="email" autoComplete="email" margin="normal" size="small" value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              error={!!emailError} helperText={emailError}
+            />
+            <TextField
+              fullWidth label="Telegram" margin="normal" size="small" value={form.telegram}
+              onChange={(e) => setForm({ ...form, telegram: e.target.value })}
+            />
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2.5, gap: 1.5 }}>
+            <Button variant="outlined" onClick={() => setEditOpen(false)} disabled={saving} sx={{ flex: 1 }}>Cancel</Button>
+            <Button type="submit" variant="contained" disabled={saving || !editValid} sx={{ flex: 1, ml: "0 !important" }}>Save</Button>
+          </DialogActions>
         </Box>
-      </Modal>
+      </Dialog>
 
       {/* Password */}
-      <Modal open={passOpen} onClose={() => setPassOpen(false)}>
-        <Box sx={modalStyle}>
-          <Typography variant="h6" gutterBottom>Change password</Typography>
-          <TextField fullWidth type="password" label="Current password" value={pass.current} onChange={(e) => setPass({ ...pass, current: e.target.value })} margin="normal" size="small" />
-          <TextField fullWidth type="password" label="New password (min 8)" value={pass.next} onChange={(e) => setPass({ ...pass, next: e.target.value })} margin="normal" size="small" />
-          <TextField fullWidth type="password" label="Repeat new password" value={pass.repeat} onChange={(e) => setPass({ ...pass, repeat: e.target.value })} margin="normal" size="small" />
-          <Box sx={{ display: "flex", gap: 1.5, mt: 3 }}>
-            <Button variant="outlined" fullWidth onClick={() => setPassOpen(false)}>Cancel</Button>
-            <Button variant="contained" fullWidth onClick={savePassword} disabled={saving || pass.next.length < 8 || !pass.current}>Update</Button>
-          </Box>
+      <Dialog open={passOpen} onClose={() => !saving && closePass()} fullWidth maxWidth="xs">
+        <Box component="form" onSubmit={savePassword} noValidate>
+          <DialogTitle>Change password</DialogTitle>
+          <DialogContent>
+            <TextField
+              fullWidth autoFocus type="password" label="Current password" autoComplete="current-password" margin="normal" size="small"
+              value={pass.current} onChange={(e) => setPass({ ...pass, current: e.target.value })}
+            />
+            <TextField
+              fullWidth type="password" label="New password (min 8)" autoComplete="new-password" margin="normal" size="small"
+              value={pass.next} onChange={(e) => setPass({ ...pass, next: e.target.value })}
+              error={!!nextError} helperText={nextError}
+            />
+            <TextField
+              fullWidth type="password" label="Repeat new password" autoComplete="new-password" margin="normal" size="small"
+              value={pass.repeat} onChange={(e) => setPass({ ...pass, repeat: e.target.value })}
+              error={!!repeatError} helperText={repeatError}
+            />
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2.5, gap: 1.5 }}>
+            <Button variant="outlined" onClick={closePass} disabled={saving} sx={{ flex: 1 }}>Cancel</Button>
+            <Button type="submit" variant="contained" disabled={saving || !passValid} sx={{ flex: 1, ml: "0 !important" }}>Update</Button>
+          </DialogActions>
         </Box>
-      </Modal>
+      </Dialog>
     </Box>
   );
 };

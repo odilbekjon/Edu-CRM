@@ -1,5 +1,9 @@
-import { useState, useRef, useEffect } from "react";
+import { useMemo, useState } from "react";
 import { FiSettings, FiChevronUp, FiChevronDown, FiCalendar } from "react-icons/fi";
+import { useData } from "../../../../Context/DataContext";
+import { useAuth } from "../../../../Context/AuthContext";
+import { BTN_GHOST, BTN_PRIMARY, CARD_CLS, fmtDate, localISO, monthKey } from "../../lib";
+import { Field, Notice, PageTitle, SelectInput, TextInput } from "../../ui";
 
 // ---------- Types ----------
 type SalaryType =
@@ -7,6 +11,8 @@ type SalaryType =
   | "Fixed amount per student (per month)"
   | "Percentage from Course (Discount) price per student (per month)"
   | "Percentage from student payment";
+
+type CalcTarget = "teacher" | "course" | "group" | "student";
 
 interface SalaryRow {
   id: number;
@@ -28,247 +34,143 @@ const SALARY_TYPES: SalaryType[] = [
   "Percentage from student payment",
 ];
 
-const CALC_SETTING_OPTIONS = [
-  "All teachers",
-  "Specific teacher",
-  "Specific course",
-  "Specific group",
-  "Specific student",
+const CALC_SETTINGS: Array<{ label: string; target: CalcTarget | null }> = [
+  { label: "All teachers", target: null },
+  { label: "Specific teacher", target: "teacher" },
+  { label: "Specific course", target: "course" },
+  { label: "Specific group", target: "group" },
+  { label: "Specific student", target: "student" },
 ];
 
-// ---------- Dropdown component ----------
-const Dropdown = ({
-  value,
-  onChange,
-  options,
-  label,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  options: string[];
-  label?: string;
-}) => {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
-
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1 bg-surface2 hover:bg-line border border-line rounded-full px-3 py-1.5 text-sm text-body transition-colors"
-      >
-        {value || label}
-        <FiChevronDown size={13} />
-      </button>
-      {open && (
-        <div className="absolute right-0 top-full mt-1 bg-surface border border-line rounded-lg shadow-lg z-50 min-w-[320px] py-1">
-          {options.map((opt) => (
-            <button
-              key={opt}
-              type="button"
-              className="w-full text-left px-4 py-2.5 text-sm text-body hover:bg-surface2 transition-colors"
-              onClick={() => {
-                onChange(opt);
-                setOpen(false);
-              }}
-            >
-              {opt}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+const TARGET_LABEL: Record<CalcTarget, string> = {
+  teacher: "Teacher", course: "Course", group: "Group", student: "Student",
 };
 
-// ---------- Select component ----------
-const Select = ({
-  value,
-  onChange,
-  options,
-  placeholder,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  options: string[];
-  placeholder?: string;
-}) => {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+const isPercent = (t: SalaryType) => t.startsWith("Percentage");
 
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
-
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="w-full flex items-center justify-between border border-line rounded px-3 py-2 text-sm bg-surface text-left text-body hover:border-line transition-colors"
-      >
-        <span className={value ? "text-ink" : "text-muted"}>
-          {value || placeholder}
-        </span>
-        <FiChevronDown size={14} className="text-muted" />
-      </button>
-      {open && (
-        <div className="absolute left-0 top-full mt-1 bg-surface border border-line rounded-lg shadow-lg z-50 w-full py-1">
-          {options.map((opt) => (
-            <button
-              key={opt}
-              type="button"
-              className="w-full text-left px-3 py-2 text-sm text-body hover:bg-surface2 transition-colors"
-              onClick={() => {
-                onChange(opt);
-                setOpen(false);
-              }}
-            >
-              {opt}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+/** Qiymatni tekshiradi: musbat son, foizlar uchun 100 dan oshmasligi kerak. Xato bo'lsa matn qaytaradi. */
+const validateAmount = (raw: string, type: SalaryType): string | undefined => {
+  const n = Number(raw);
+  if (raw.trim() === "" || !Number.isFinite(n) || n <= 0) return "Enter a value greater than 0";
+  if (isPercent(type) && n > 100) return "Percentage cannot exceed 100";
+  return undefined;
 };
 
-// ---------- Main Component ----------
 export const Salaries = () => {
+  const { teachers, courses, groups, apiStudents } = useData();
+  const { user } = useAuth();
   const [settingsOpen, setSettingsOpen] = useState(true);
 
   // Section 1
   const [defaultCalcValue, setDefaultCalcValue] = useState("");
   const [defaultSalaryType, setDefaultSalaryType] = useState<SalaryType>("Fixed");
+  const [defaultError, setDefaultError] = useState<string>();
 
   // Section 2
   const [calcSetting, setCalcSetting] = useState("");
+  const [target, setTarget] = useState("");
   const [calcValue2, setCalcValue2] = useState("");
   const [salaryType2, setSalaryType2] = useState<SalaryType>("Fixed");
+  const [errors2, setErrors2] = useState<{ setting?: string; target?: string; value?: string }>({});
 
-  // Table rows
   const [rows, setRows] = useState<SalaryRow[]>([]);
+  const [monthDate, setMonthDate] = useState(monthKey());
 
-  // Bottom
-  const [monthDate, setMonthDate] = useState("2026-05");
+  const setting = CALC_SETTINGS.find((s) => s.label === calcSetting);
+  const targetKind = setting?.target ?? null;
+  const targetOptions = useMemo(() => {
+    switch (targetKind) {
+      case "teacher": return teachers.map((t) => t.fullName);
+      case "course": return courses.map((c) => c.name);
+      case "group": return groups.map((g) => g.name);
+      case "student": return apiStudents.map((s) => s.fullName);
+      default: return [];
+    }
+  }, [targetKind, teachers, courses, groups, apiStudents]);
+
+  const base = () => ({
+    id: Date.now() + Math.random(),
+    course: "", group: "", teacher: "", student: "",
+    createdBy: user?.fullName ?? "—",
+    updatedAt: fmtDate(localISO()),
+  });
 
   const handleAddDefault = () => {
-    if (!defaultCalcValue) return;
-    setRows((prev) => [
-      ...prev,
-      {
-        id: Date.now(),
-        calcSetting: "Default",
-        salaryType: defaultSalaryType,
-        amount: defaultCalcValue,
-        course: "",
-        group: "",
-        teacher: "",
-        student: "",
-        createdBy: "Admin",
-        updatedAt: new Date().toLocaleDateString(),
-      },
-    ]);
+    const err = validateAmount(defaultCalcValue, defaultSalaryType);
+    setDefaultError(err);
+    if (err) return;
+    setRows((prev) => [...prev, { ...base(), calcSetting: "Default", salaryType: defaultSalaryType, amount: defaultCalcValue }]);
     setDefaultCalcValue("");
   };
 
   const handleAddIndividual = () => {
-    if (!calcSetting || !calcValue2) return;
-    setRows((prev) => [
-      ...prev,
-      {
-        id: Date.now(),
-        calcSetting,
-        salaryType: salaryType2,
-        amount: calcValue2,
-        course: "",
-        group: "",
-        teacher: "",
-        student: "",
-        createdBy: "Admin",
-        updatedAt: new Date().toLocaleDateString(),
-      },
-    ]);
+    const next: typeof errors2 = {};
+    if (!calcSetting) next.setting = "Select an option";
+    if (targetKind && !target) next.target = "Select an option";
+    const err = validateAmount(calcValue2, salaryType2);
+    if (err) next.value = err;
+    setErrors2(next);
+    if (Object.keys(next).length) return;
+    const row: SalaryRow = { ...base(), calcSetting, salaryType: salaryType2, amount: calcValue2 };
+    if (targetKind === "teacher") row.teacher = target;
+    if (targetKind === "course") row.course = target;
+    if (targetKind === "group") row.group = target;
+    if (targetKind === "student") row.student = target;
+    setRows((prev) => [...prev, row]);
     setCalcSetting("");
+    setTarget("");
     setCalcValue2("");
   };
 
-  const handleDelete = (id: number) => {
-    setRows((prev) => prev.filter((r) => r.id !== id));
-  };
+  const handleDelete = (id: number) => setRows((prev) => prev.filter((r) => r.id !== id));
 
-  const inputCls =
-    "flex-1 border border-line rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-400 bg-surface";
+  const stepBadge = "w-10 h-10 rounded-lg bg-[color:var(--primary)] flex items-center justify-center text-white font-bold text-lg flex-shrink-0";
+  const th = "text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted whitespace-nowrap";
+  const typeOptions = SALARY_TYPES.map((t) => ({ value: t, label: t }));
 
   return (
-    <div className="min-h-screen p-6 font-sans">
-      {/* Page title */}
-      <h1 className="text-2xl font-semibold text-ink mb-5">Salaries</h1>
+    <div className="p-4 sm:p-6">
+      <PageTitle title="Salaries" />
+
+      <Notice>
+        <strong>Preview.</strong>{" "}
+        <span>Salary rules are kept only until you leave this page, and salary calculation is not available yet (coming soon).</span>
+      </Notice>
 
       {/* Settings card */}
-      <div className="bg-surface rounded-lg shadow-sm border border-line">
-        {/* Card header */}
+      <div className={CARD_CLS}>
         <div className="flex items-center justify-between px-5 py-3 border-b border-line">
           <button
+            type="button"
             className="flex items-center gap-2 text-body font-medium text-sm hover:text-ink transition-colors"
             onClick={() => setSettingsOpen((o) => !o)}
+            aria-expanded={settingsOpen}
           >
             <FiSettings size={15} />
             <span>Setting salaries</span>
             {settingsOpen ? <FiChevronUp size={15} /> : <FiChevronDown size={15} />}
           </button>
-          <button className="border border-line rounded p-1.5 text-muted hover:bg-surface2 transition-colors">
-            <FiSettings size={14} />
-          </button>
         </div>
 
         {settingsOpen && (
-          <div className="px-6 py-5 flex flex-col gap-6">
+          <div className="px-4 sm:px-6 py-5 flex flex-col gap-6">
             {/* ---- Step 1 ---- */}
             <div>
               <div className="flex items-center gap-4 mb-4">
-                <div className="w-10 h-10 rounded-lg bg-blue-500 flex items-center justify-center text-white font-bold text-lg flex-shrink-0">
-                  1
-                </div>
-                <p className="text-body text-base">
-                  Please set default value for salary calculation
-                </p>
+                <div className={stepBadge}>1</div>
+                <p className="text-body text-base">Please set default value for salary calculation</p>
               </div>
-
-              <div className="mb-1.5">
-                <label className="text-sm text-body">Calc value</label>
-              </div>
-              <div className="flex items-center gap-3">
-                <input
-                  type="text"
-                  className={inputCls}
-                  value={defaultCalcValue}
-                  onChange={(e) => setDefaultCalcValue(e.target.value)}
-                />
-                <Dropdown
-                  value={defaultSalaryType}
-                  onChange={(v) => setDefaultSalaryType(v as SalaryType)}
-                  options={SALARY_TYPES}
-                />
-                <button
-                  onClick={handleAddDefault}
-                  className="border border-teal-400 text-teal-500 rounded-full px-5 py-1.5 text-sm hover:bg-teal-50 transition-colors font-medium"
-                >
-                  Add
-                </button>
+              <div className="grid grid-cols-1 md:grid-cols-[1fr_minmax(0,2fr)_auto] gap-3 items-end">
+                <Field label="Calc value" error={defaultError}>
+                  <TextInput
+                    type="number" min="0" value={defaultCalcValue} invalid={!!defaultError}
+                    onChange={(v) => { setDefaultCalcValue(v); setDefaultError(undefined); }}
+                  />
+                </Field>
+                <Field label="Salary type">
+                  <SelectInput value={defaultSalaryType} onChange={(v) => { setDefaultSalaryType(v as SalaryType); setDefaultError(undefined); }} options={typeOptions} noEmpty />
+                </Field>
+                <button type="button" onClick={handleAddDefault} className={BTN_GHOST + " !rounded-full !px-6 !py-2 !text-sm"}>Add</button>
               </div>
             </div>
 
@@ -277,86 +179,57 @@ export const Salaries = () => {
             {/* ---- Step 2 ---- */}
             <div>
               <div className="flex items-center gap-4 mb-4">
-                <div className="w-10 h-10 rounded-lg bg-blue-500 flex items-center justify-center text-white font-bold text-lg flex-shrink-0">
-                  2
-                </div>
+                <div className={stepBadge}>2</div>
                 <p className="text-body text-base">
                   You can set up individual calculations for any teachers / courses / groups / students.
                 </p>
               </div>
-
-              <div className="grid grid-cols-2 gap-4 mb-1.5">
-                <label className="text-sm text-body">Calc setting</label>
-                <label className="text-sm text-body">Calc value</label>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="w-48 flex-shrink-0">
-                  <Select
-                    value={calcSetting}
-                    onChange={setCalcSetting}
-                    options={CALC_SETTING_OPTIONS}
-                    placeholder="Select option"
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 items-start">
+                <Field label="Calc setting" error={errors2.setting}>
+                  <SelectInput
+                    value={calcSetting} invalid={!!errors2.setting}
+                    onChange={(v) => { setCalcSetting(v); setTarget(""); setErrors2({}); }}
+                    options={CALC_SETTINGS.map((s) => s.label)} placeholder="Select option"
                   />
-                </div>
-                <input
-                  type="text"
-                  className={inputCls}
-                  value={calcValue2}
-                  onChange={(e) => setCalcValue2(e.target.value)}
-                />
-                <Dropdown
-                  value={salaryType2}
-                  onChange={(v) => setSalaryType2(v as SalaryType)}
-                  options={SALARY_TYPES}
-                />
-                <button
-                  onClick={handleAddIndividual}
-                  className="border border-teal-400 text-teal-500 rounded-full px-5 py-1.5 text-sm hover:bg-teal-50 transition-colors font-medium"
-                >
-                  Add
-                </button>
+                </Field>
+                {targetKind && (
+                  <Field label={TARGET_LABEL[targetKind]} error={errors2.target}>
+                    <SelectInput value={target} invalid={!!errors2.target} onChange={(v) => { setTarget(v); setErrors2((e) => ({ ...e, target: undefined })); }} options={targetOptions} placeholder="Select option" />
+                  </Field>
+                )}
+                <Field label="Calc value" error={errors2.value}>
+                  <TextInput type="number" min="0" value={calcValue2} invalid={!!errors2.value} onChange={(v) => { setCalcValue2(v); setErrors2((e) => ({ ...e, value: undefined })); }} />
+                </Field>
+                <Field label="Salary type">
+                  <SelectInput value={salaryType2} onChange={(v) => { setSalaryType2(v as SalaryType); setErrors2((e) => ({ ...e, value: undefined })); }} options={typeOptions} noEmpty />
+                </Field>
+              </div>
+              <div className="mt-3">
+                <button type="button" onClick={handleAddIndividual} className={BTN_GHOST + " !rounded-full !px-6 !py-2 !text-sm"}>Add</button>
               </div>
             </div>
 
             {/* ---- Table ---- */}
             <div className="overflow-x-auto border border-line rounded-lg">
-              <table className="min-w-full text-sm">
+              <table className="min-w-[900px] w-full text-sm">
                 <thead>
                   <tr className="border-b border-line bg-surface2">
-                    {[
-                      "Calc setting",
-                      "Salary type",
-                      "Amount",
-                      "Course",
-                      "Group",
-                      "Teacher",
-                      "Student",
-                      "Created by",
-                      "Updated at",
-                      "Actions",
-                    ].map((col) => (
-                      <th
-                        key={col}
-                        className="text-left px-4 py-3 text-muted font-medium whitespace-nowrap"
-                      >
-                        {col}
-                      </th>
+                    {["Calc setting", "Salary type", "Amount", "Course", "Group", "Teacher", "Student", "Created by", "Updated at", "Actions"].map((col) => (
+                      <th key={col} className={th}>{col}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {rows.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="text-center py-8 text-muted">
-                        No Data
-                      </td>
+                      <td colSpan={10} className="text-center py-8 text-muted">No Data</td>
                     </tr>
                   ) : (
                     rows.map((row) => (
-                      <tr key={row.id} className="border-b border-line hover:bg-surface2">
+                      <tr key={row.id} className="border-b border-line last:border-0 hover:bg-surface2 text-body">
                         <td className="px-4 py-3 whitespace-nowrap">{row.calcSetting}</td>
-                        <td className="px-4 py-3 whitespace-nowrap">{row.salaryType}</td>
-                        <td className="px-4 py-3">{row.amount}</td>
+                        <td className="px-4 py-3 min-w-[200px]">{row.salaryType}</td>
+                        <td className="px-4 py-3 whitespace-nowrap">{row.amount}{isPercent(row.salaryType) ? "%" : " UZS"}</td>
                         <td className="px-4 py-3">{row.course || "—"}</td>
                         <td className="px-4 py-3">{row.group || "—"}</td>
                         <td className="px-4 py-3">{row.teacher || "—"}</td>
@@ -365,8 +238,9 @@ export const Salaries = () => {
                         <td className="px-4 py-3 whitespace-nowrap">{row.updatedAt}</td>
                         <td className="px-4 py-3">
                           <button
+                            type="button"
                             onClick={() => handleDelete(row.id)}
-                            className="text-red-400 hover:text-red-600 text-xs border border-red-200 rounded px-2 py-1 hover:bg-red-50 transition-colors"
+                            className="text-red-500 hover:text-red-600 text-xs border border-red-300/60 rounded px-2 py-1 hover:bg-red-500/10 transition-colors"
                           >
                             Delete
                           </button>
@@ -382,22 +256,24 @@ export const Salaries = () => {
       </div>
 
       {/* ---- Bottom bar ---- */}
-      <div className="mt-5 flex items-center gap-3">
+      <div className="mt-5 flex flex-wrap items-center gap-3">
         <div className="relative">
-          <FiCalendar className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={14} />
+          <FiCalendar className="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" size={14} />
           <input
             type="month"
-            className="border border-line rounded px-3 py-2 pl-8 text-sm bg-surface focus:outline-none focus:border-blue-400 text-body"
+            aria-label="Month"
+            className="border border-line rounded-md px-3 py-2 pl-8 text-sm bg-surface focus:outline-none focus:border-[color:var(--primary)] text-body"
             value={monthDate}
-            onChange={(e) => setMonthDate(e.target.value)}
+            onChange={(e) => e.target.value && setMonthDate(e.target.value)}
           />
         </div>
-        <button className="bg-blue-700 hover:bg-blue-800 text-white rounded-full px-6 py-2 text-sm font-medium transition-colors">
+        <button type="button" disabled title="Coming soon" className={BTN_PRIMARY + " !rounded-full !px-6 !py-2 !text-sm"}>
           Calculate
         </button>
-        <button className="bg-green-500 hover:bg-green-600 text-white rounded-full px-6 py-2 text-sm font-medium transition-colors">
+        <button type="button" disabled title="Coming soon" className={BTN_PRIMARY + " !rounded-full !px-6 !py-2 !text-sm"}>
           Show in teacher's profile
         </button>
+        <span className="text-xs text-muted">Coming soon</span>
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { AUTH_EXPIRED_EVENT, authApi, tokenStore, type ApiUser } from "../../api";
+import { ApiError, AUTH_EXPIRED_EVENT, USE_MOCK, authApi, tokenStore, type ApiUser } from "../../api";
 
 interface AuthContextValue {
   user: ApiUser | null;
@@ -23,7 +23,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     authApi
       .me()
       .then(({ user }) => !cancelled && setUser(user))
-      .catch(() => tokenStore.clear())
+      .catch((e) => {
+        // Token yaroqsiz bo'lsa (4xx) o'chiramiz. Tarmoq/server xatosida (0, 5xx) token saqlanadi —
+        // server qayta ishga tushgach foydalanuvchi qayta kirishga majbur bo'lmaydi.
+        if (e instanceof ApiError && e.status >= 400 && e.status < 500) tokenStore.clear();
+      })
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -44,6 +48,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const logout = useCallback(() => {
+    // Serverda refresh tokenni bekor qilamiz (javobini kutmaymiz); so'rov tokenni avval o'qiydi, shuning uchun clear() dan oldin chaqiramiz
+    if (!USE_MOCK) authApi.logout().catch(() => undefined);
     tokenStore.clear();
     setUser(null);
   }, []);

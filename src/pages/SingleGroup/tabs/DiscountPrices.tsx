@@ -13,12 +13,14 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { MdClose, MdOutlineLocalOffer } from "react-icons/md";
-import { useState } from "react";
-import { Student } from "../../../types/group";
+import { MdCheck, MdClose, MdOutlineLocalOffer } from "react-icons/md";
+import { useEffect, useState } from "react";
+import type { Student } from "../../../types/crm";
+import { formatStudentPhone } from "../../../api";
 
 interface Props {
   students: Student[];
+  groupId: number;
 }
 
 type DiscountEntry = {
@@ -28,13 +30,17 @@ type DiscountEntry = {
   cause: string;
 };
 
-const formatPhone = (phone: string) => {
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length >= 9) {
-    const tail = digits.slice(-9);
-    return `(${tail.slice(0, 2)}) ${tail.slice(2, 5)}-${tail.slice(5, 7)}-${tail.slice(7, 9)}`;
+// Chegirmalar uchun backend hali yo'q — brauzer xotirasida (guruh bo'yicha) saqlanadi
+const storageKey = (groupId: number) => `crm_group_discounts_${groupId}`;
+
+const loadDiscounts = (groupId: number): Record<number, DiscountEntry> => {
+  try {
+    const raw = localStorage.getItem(storageKey(groupId));
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? (parsed as Record<number, DiscountEntry>) : {};
+  } catch {
+    return {};
   }
-  return phone;
 };
 
 const fmtDate = (d: Date) => {
@@ -50,11 +56,28 @@ const defaultDateRange = () => {
   return { startDate: fmtDate(start), endDate: fmtDate(end) };
 };
 
-export const DiscountPrices = ({ students }: Props) => {
-  const [discounts, setDiscounts] = useState<Record<number, DiscountEntry>>({});
+export const DiscountPrices = ({ students, groupId }: Props) => {
+  const [discounts, setDiscounts] = useState<Record<number, DiscountEntry>>(() => loadDiscounts(groupId));
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draftAmount, setDraftAmount] = useState("");
   const [draftCause, setDraftCause] = useState("");
+
+  useEffect(() => { setDiscounts(loadDiscounts(groupId)); setEditingId(null); }, [groupId]);
+
+  const persist = (next: Record<number, DiscountEntry>) => {
+    setDiscounts(next);
+    try {
+      localStorage.setItem(storageKey(groupId), JSON.stringify(next));
+    } catch {
+      /* xotira yopiq yoki to'lgan */
+    }
+  };
+
+  const resetDraft = () => {
+    setEditingId(null);
+    setDraftAmount("");
+    setDraftCause("");
+  };
 
   const startEdit = (studentId: number) => {
     const existing = discounts[studentId];
@@ -63,35 +86,28 @@ export const DiscountPrices = ({ students }: Props) => {
     setDraftCause(existing?.cause ?? "");
   };
 
+  const amountValid = draftAmount.trim() !== "" && !Number.isNaN(Number(draftAmount)) && Number(draftAmount) >= 0;
+
   const saveDiscount = (studentId: number) => {
-    const amount = Number(draftAmount);
-    if (Number.isNaN(amount) || draftAmount.trim() === "") return;
+    if (!amountValid) return;
     const range = defaultDateRange();
-    setDiscounts((prev) => ({
-      ...prev,
+    persist({
+      ...discounts,
       [studentId]: {
-        amount,
-        startDate: prev[studentId]?.startDate ?? range.startDate,
-        endDate: prev[studentId]?.endDate ?? range.endDate,
+        amount: Number(draftAmount),
+        startDate: discounts[studentId]?.startDate ?? range.startDate,
+        endDate: discounts[studentId]?.endDate ?? range.endDate,
         cause: draftCause.trim(),
       },
-    }));
-    setEditingId(null);
-    setDraftAmount("");
-    setDraftCause("");
+    });
+    resetDraft();
   };
 
   const removeDiscount = (studentId: number) => {
-    setDiscounts((prev) => {
-      const next = { ...prev };
-      delete next[studentId];
-      return next;
-    });
-    if (editingId === studentId) {
-      setEditingId(null);
-      setDraftAmount("");
-      setDraftCause("");
-    }
+    const next = { ...discounts };
+    delete next[studentId];
+    persist(next);
+    if (editingId === studentId) resetDraft();
   };
 
   return (
@@ -124,9 +140,9 @@ export const DiscountPrices = ({ students }: Props) => {
       <TableContainer
         component={Paper}
         elevation={0}
-        sx={{ borderRadius: 2, border: "1px solid var(--border)" }}
+        sx={{ borderRadius: 2, border: "1px solid var(--border)", overflowX: "auto" }}
       >
-        <Table size="small">
+        <Table size="small" sx={{ minWidth: 560 }}>
           <TableHead>
             <TableRow sx={{ bgcolor: "var(--surface-2)" }}>
               <TableCell sx={{ fontWeight: 600, fontSize: 13 }}>Name</TableCell>
@@ -146,8 +162,8 @@ export const DiscountPrices = ({ students }: Props) => {
                 <TableRow key={student.id} hover>
                   <TableCell sx={{ fontSize: 14 }}>{student.name}</TableCell>
                   <TableCell>
-                    <Typography fontSize={14} color="#42a5f5">
-                      {formatPhone(student.phone)}
+                    <Typography fontSize={14} color="var(--primary)" sx={{ whiteSpace: "nowrap" }}>
+                      {formatStudentPhone(student.phone)}
                     </Typography>
                   </TableCell>
                   <TableCell>
@@ -165,23 +181,24 @@ export const DiscountPrices = ({ students }: Props) => {
                             borderRadius: 1,
                           }}
                         >
-                          <Typography fontSize={14} fontWeight={500}>
-                            {saved.amount}
+                          <Typography fontSize={14} fontWeight={500} sx={{ cursor: "pointer" }} onClick={() => startEdit(student.id)}>
+                            {saved.amount.toLocaleString("ru-RU")}
                           </Typography>
                           <IconButton
                             size="small"
+                            aria-label="Remove"
                             onClick={() => removeDiscount(student.id)}
                             sx={{ p: 0.25, color: "text.secondary" }}
                           >
                             <MdClose size={14} />
                           </IconButton>
                         </Box>
-                        <Typography fontSize={12} color="text.secondary">
-                          {saved.startDate}—{saved.endDate}
+                        <Typography fontSize={12} color="text.secondary" sx={{ whiteSpace: "nowrap" }}>
+                          {`${saved.startDate}—${saved.endDate}`}
                         </Typography>
                       </Stack>
                     ) : isEditing ? (
-                      <Stack spacing={0.5} alignItems="flex-start">
+                      <Stack direction="row" spacing={0.5} alignItems="center">
                         <TextField
                           size="small"
                           autoFocus
@@ -190,21 +207,24 @@ export const DiscountPrices = ({ students }: Props) => {
                           onChange={(e) => setDraftAmount(e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter") saveDiscount(student.id);
-                            if (e.key === "Escape") {
-                              setEditingId(null);
-                              setDraftAmount("");
-                              setDraftCause("");
-                            }
+                            if (e.key === "Escape") resetDraft();
                           }}
                           placeholder="0"
+                          inputProps={{ min: 0 }}
                           sx={{
-                            width: 72,
+                            width: 110,
                             "& .MuiOutlinedInput-root": {
                               bgcolor: "var(--surface-2)",
                               fontSize: 14,
                             },
                           }}
                         />
+                        <IconButton size="small" aria-label="Save" disabled={!amountValid} onClick={() => saveDiscount(student.id)} sx={{ color: "success.main" }}>
+                          <MdCheck size={18} />
+                        </IconButton>
+                        <IconButton size="small" aria-label="Cancel" onClick={resetDraft} sx={{ color: "text.secondary" }}>
+                          <MdClose size={18} />
+                        </IconButton>
                       </Stack>
                     ) : (
                       <Button
@@ -219,6 +239,7 @@ export const DiscountPrices = ({ students }: Props) => {
                           px: 2,
                           bgcolor: "#43a047",
                           boxShadow: "none",
+                          whiteSpace: "nowrap",
                           "&:hover": { bgcolor: "#388e3c", boxShadow: "none" },
                         }}
                       >
@@ -236,8 +257,9 @@ export const DiscountPrices = ({ students }: Props) => {
                         onChange={(e) => setDraftCause(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") saveDiscount(student.id);
+                          if (e.key === "Escape") resetDraft();
                         }}
-                        sx={{ maxWidth: 220, "& .MuiOutlinedInput-root": { fontSize: 14 } }}
+                        sx={{ minWidth: 140, maxWidth: 220, "& .MuiOutlinedInput-root": { fontSize: 14 } }}
                       />
                     ) : saved?.cause ? (
                       <Typography fontSize={14} color="text.secondary">
@@ -248,6 +270,11 @@ export const DiscountPrices = ({ students }: Props) => {
                 </TableRow>
               );
             })}
+            {students.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={4} align="center" sx={{ py: 4, color: "var(--muted)" }}>No students found</TableCell>
+              </TableRow>
+            )}
           </TableBody>
         </Table>
       </TableContainer>

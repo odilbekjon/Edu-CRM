@@ -1,217 +1,35 @@
-import { useState } from "react";
-import {
-  Box,
-  Typography,
-  TextField,
-  Paper,
-  List,
-  ListItemButton,
-  ListItemText,
-  Divider,
-} from "@mui/material";
+import { CARD_CLS } from "../../../../Finance/lib";
+import { Field, PageTitle, TextInput } from "../../../../Finance/ui";
+import { PreviewNotice } from "../../../../Settings/common";
 
-const navItems = [
-  "General settings",
-  "Sign in",
-  "Lead form",
-  "Payment methods",
-  "Communication",
-  "Integrations",
-  "Exams",
-  "Check",
-  "Accrual and payment",
-  "Landing page",
-];
+export const Workly = () => (
+  <div className="p-4 sm:p-6">
+    <PageTitle title="Workly Report" />
 
-export const Workly = () => {
-  const [activeNav, setActiveNav] = useState("Integrations");
-  const [form, setForm] = useState({
-    clientId: "",
-    secret: "",
-    username: "",
-    password: "",
-  });
+    <PreviewNotice>Workly is not connected yet, so the connection cannot be saved and no report is available (coming soon).</PreviewNotice>
 
-  const handleChange = (field: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    setForm((prev) => ({ ...prev, [field]: e.target.value }));
-  };
+    <div className={`${CARD_CLS} overflow-hidden`}>
+      <div className="p-5 sm:p-6 border-b border-line">
+        <h2 className="text-lg font-medium text-ink mb-1">Workly connection</h2>
+        <p className="text-sm text-muted">To connect to Workly, you need to enter the following data in Settings &gt; Integrations:</p>
+      </div>
 
-  return (
-    <Box sx={{ minHeight: "100%", bgcolor: "transparent", p: 3 }}>
-      {/* Page Title */}
-      <Typography
-        variant="h5"
-        sx={{ fontWeight: 500, mb: 3, color: "var(--ink)" }}
-      >
-        Workly Report
-      </Typography>
-
-      <Paper
-        elevation={0}
-        sx={{
-          border: "1px solid var(--border)",
-          borderRadius: 1,
-          overflow: "hidden",
-        }}
-      >
-        {/* Header */}
-        <Box sx={{ p: 3, borderBottom: "1px solid var(--border)" }}>
-          <Typography variant="h6" sx={{ fontWeight: 500, mb: 1 }}>
-            Workly connection
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            To connect to Workly, you need to enter the following data in
-            Settings &gt; Integrations:
-          </Typography>
-        </Box>
-
-        <Box sx={{ display: "flex" }}>
-          {/* Sidebar */}
-          <Box
-            sx={{
-              width: 200,
-              borderRight: "1px solid var(--border)",
-              flexShrink: 0,
-            }}
+      <form className="p-5 sm:p-6 max-w-md flex flex-col gap-4" onSubmit={(e) => e.preventDefault()}>
+        <Field label="Workly client id"><TextInput value="" onChange={() => {}} ariaLabel="Workly client id" /></Field>
+        <Field label="Workly secret"><TextInput value="" onChange={() => {}} ariaLabel="Workly secret" /></Field>
+        <Field label="Workly username"><TextInput value="" onChange={() => {}} ariaLabel="Workly username" /></Field>
+        <Field label="Workly password"><TextInput value="" onChange={() => {}} ariaLabel="Workly password" /></Field>
+        <div>
+          <button
+            type="submit"
+            disabled
+            title="Coming soon"
+            className="rounded-full bg-[color:var(--primary)] px-6 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <List disablePadding>
-              {navItems.map((item, index) => (
-                <Box key={item}>
-                  <ListItemButton
-                    selected={activeNav === item}
-                    onClick={() => setActiveNav(item)}
-                    sx={{
-                      py: 1.25,
-                      px: 2,
-                      "&.Mui-selected": {
-                        bgcolor: "transparent",
-                        "& .MuiListItemText-primary": {
-                          color: "var(--primary)",
-                          fontWeight: 500,
-                        },
-                      },
-                      "&:hover": {
-                        bgcolor: "var(--surface-2)",
-                      },
-                    }}
-                  >
-                    <ListItemText
-                      primary={item}
-                      primaryTypographyProps={{
-                        fontSize: "0.875rem",
-                        color: activeNav === item ? "var(--primary)" : "var(--text)",
-                      }}
-                    />
-                  </ListItemButton>
-                  {index < navItems.length - 1 && (
-                    <Divider sx={{ mx: 0 }} />
-                  )}
-                </Box>
-              ))}
-            </List>
-          </Box>
-
-          {/* Main Content */}
-          <Box sx={{ flex: 1, p: 3 }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 500, mb: 2 }}>
-              Integrations
-            </Typography>
-
-            <Paper
-              variant="outlined"
-              sx={{ p: 2.5, maxWidth: 420, borderRadius: 1 }}
-            >
-              <Typography
-                variant="caption"
-                sx={{ color: "var(--muted)", display: "block", mb: 1.5 }}
-              >
-                Workly
-              </Typography>
-
-              {/* Workly Client ID */}
-              <Box sx={{ mb: 2 }}>
-                <Typography variant="body2" sx={{ mb: 0.5 }}>
-                  Workly client id
-                </Typography>
-                <TextField
-                  fullWidth
-                  size="small"
-                  value={form.clientId}
-                  onChange={handleChange("clientId")}
-                  variant="outlined"
-                  sx={{
-                    "& .MuiOutlinedInput-root": {
-                      borderRadius: 0.5,
-                      fontSize: "0.875rem",
-                    },
-                  }}
-                />
-              </Box>
-
-              {/* Workly Secret */}
-              <Box sx={{ mb: 2 }}>
-                <Typography variant="body2" sx={{ mb: 0.5 }}>
-                  Workly secret
-                </Typography>
-                <TextField
-                  fullWidth
-                  size="small"
-                  value={form.secret}
-                  onChange={handleChange("secret")}
-                  variant="outlined"
-                  sx={{
-                    "& .MuiOutlinedInput-root": {
-                      borderRadius: 0.5,
-                      fontSize: "0.875rem",
-                    },
-                  }}
-                />
-              </Box>
-
-              {/* Workly Username */}
-              <Box sx={{ mb: 2 }}>
-                <Typography variant="body2" sx={{ mb: 0.5 }}>
-                  Workly username
-                </Typography>
-                <TextField
-                  fullWidth
-                  size="small"
-                  value={form.username}
-                  onChange={handleChange("username")}
-                  variant="outlined"
-                  sx={{
-                    "& .MuiOutlinedInput-root": {
-                      borderRadius: 0.5,
-                      fontSize: "0.875rem",
-                    },
-                  }}
-                />
-              </Box>
-
-              {/* Workly Password */}
-              <Box>
-                <Typography variant="body2" sx={{ mb: 0.5 }}>
-                  Workly password
-                </Typography>
-                <TextField
-                  fullWidth
-                  size="small"
-                  type="password"
-                  value={form.password}
-                  onChange={handleChange("password")}
-                  variant="outlined"
-                  sx={{
-                    "& .MuiOutlinedInput-root": {
-                      borderRadius: 0.5,
-                      fontSize: "0.875rem",
-                    },
-                  }}
-                />
-              </Box>
-            </Paper>
-          </Box>
-        </Box>
-      </Paper>
-    </Box>
-  );
-};
+            Save
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+);

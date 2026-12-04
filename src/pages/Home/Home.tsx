@@ -1,11 +1,12 @@
 import { AppBar, Toolbar, Button, Box, Typography, Container } from "@mui/material";
 import { useNavigate } from "react-router-dom";
+import { LangMenu } from "../../components/PreferenceToggles";
 
 export const Home = () => {
   const navigate = useNavigate();
 
   return (
-    <Box className="min-h-screen bg-gradient-to-br from-[#0f2027] via-[#203a43] to-[#2c5364] text-white relative">
+    <Box className="min-h-screen flex flex-col bg-gradient-to-br from-[#0f2027] via-[#203a43] to-[#2c5364] text-white relative">
       
       {/* ===== HEADER ===== */}
       <AppBar position="static" elevation={0} sx={{ background: "transparent" }}>
@@ -19,19 +20,13 @@ export const Home = () => {
               +998 90 417 47 56
             </Typography>
 
-            <Button
-              variant="outlined"
-              size="small"
-              className="!text-white !border-white/60"
-            >
-              UZ
-            </Button>
+            <LangMenu />
 
             <Button
               variant="contained"
               size="small"
               className="!bg-cyan-500 hover:!bg-cyan-600"
-              onClick={() => navigate("/signup")}
+              onClick={() => navigate("/")}
             >
               Kirish
             </Button>
@@ -41,11 +36,12 @@ export const Home = () => {
 
       {/* ===== HERO ===== */}
       <Container maxWidth="md">
-        <Box className="flex flex-col items-center justify-center text-center mt-36">
+        <Box className="flex flex-col items-center justify-center text-center mt-16 sm:mt-36 px-2">
           
           <Typography
             variant="h3"
             className="font-bold mb-4 leading-tight"
+            sx={{ fontSize: { xs: "2rem", sm: "3rem" } }}
           >
             Zamonaviy kasblar <br />
             kelajagingiz uchun
@@ -54,7 +50,7 @@ export const Home = () => {
           <Typography
                 variant="body1"
                 component="div"
-                className="max-w-xl mx-10 opacity-80"
+                className="max-w-xl opacity-80"
                 sx={{
                     maxWidth: 560,
                     opacity: 0.8,
@@ -78,8 +74,8 @@ export const Home = () => {
       </Container>
 
       {/* ===== FOOTER ===== */}
-      <Box className="absolute bottom-4 w-full text-center text-sm opacity-60">
-        © 2024 Young Adults Education Center
+      <Box className="mt-auto py-6 w-full text-center text-sm opacity-60">
+        {`© ${new Date().getFullYear()} Young Adults Education Center`}
       </Box>
     </Box>
   );

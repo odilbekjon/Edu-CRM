@@ -3,6 +3,9 @@ import {
   Box, Button, Checkbox, FormControlLabel, Typography, Tooltip,
 } from "@mui/material";
 import { useNavigate } from "react-router-dom";
+import { useToast } from "../../../../../../Context/ToastContext";
+import { PreviewNotice } from "../../../../common";
+import { useLocalList } from "../../../../useLocalList";
 
 // Toolbar icons (react-icons)
 import { MdFormatAlignLeft, MdFormatListBulleted, MdFormatListNumbered, MdInsertLink, MdImage, MdVideoLibrary, MdFormatColorText, MdFormatClear } from "react-icons/md";
@@ -69,6 +72,9 @@ const ToolbarBtn = ({
 // ── Main Page ──────────────────────────────────────────────────────────────────
 export const BlogAdd = () => {
   const navigate = useNavigate();
+  const { toast } = useToast();
+  const { update, nextId } = useLocalList<{ id: number; title: string; content: string }>("crm_blog");
+  const [titleError, setTitleError] = useState(false);
   const [title, setTitle] = useState("");
   const [isPublic, setIsPublic] = useState(false);
   const [blockStyle, setBlockStyle] = useState("p");
@@ -90,9 +96,15 @@ export const BlogAdd = () => {
   };
 
   const handleSave = () => {
-    const content = editorRef.current?.innerHTML ?? "";
-    console.log({ title, content, isPublic });
-    navigate(-1);
+    if (!title.trim()) {
+      setTitleError(true);
+      return;
+    }
+    // Matn sifatida saqlanadi (What's new sahifasi oddiy matn ko'rsatadi)
+    const content = (editorRef.current?.innerText ?? "").trim();
+    update((prev) => [{ id: nextId(), title: title.trim(), content }, ...prev]);
+    toast("Post saqlandi", "success");
+    navigate("/settings/blog/whats-new");
   };
 
   // Keep editor placeholder behaviour
@@ -109,12 +121,12 @@ export const BlogAdd = () => {
   return (
     <Box
       sx={{
-        minHeight: "100vh",
+        minHeight: "100%",
         backgroundColor: "var(--surface-2)",
         display: "flex",
         alignItems: "flex-start",
         justifyContent: "center",
-        p: 3,
+        p: { xs: 2, md: 3 },
         fontFamily: "'DM Sans', sans-serif",
       }}
     >
@@ -124,9 +136,11 @@ export const BlogAdd = () => {
           backgroundColor: "var(--surface)",
           borderRadius: 3,
           border: "1px solid var(--border)",
-          p: 3,
+          p: { xs: 2, md: 3 },
         }}
       >
+        <PreviewNotice>Posts are saved only in this browser for now (no server yet).</PreviewNotice>
+
         {/* Page title */}
         <Typography
           sx={{
@@ -149,9 +163,9 @@ export const BlogAdd = () => {
         <Box
           sx={{
             position: "relative",
-            border: "1px solid var(--border)",
+            border: titleError ? "1px solid #e5484d" : "1px solid var(--border)",
             borderRadius: 2,
-            mb: 2.5,
+            mb: titleError ? 0.5 : 2.5,
             overflow: "hidden",
           }}
         >
@@ -159,7 +173,8 @@ export const BlogAdd = () => {
             type="text"
             maxLength={TITLE_MAX}
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => { setTitle(e.target.value); setTitleError(false); }}
+            aria-invalid={titleError}
             placeholder="Enter title here"
             style={{
               width: "100%",
@@ -188,6 +203,9 @@ export const BlogAdd = () => {
             {title.length}/{TITLE_MAX}
           </span>
         </Box>
+        {titleError && (
+          <Typography sx={{ fontSize: 12, color: "#e5484d", mb: 2 }}>Required</Typography>
+        )}
 
         {/* ── Rich text editor ── */}
         <Box
@@ -336,7 +354,7 @@ export const BlogAdd = () => {
               py: 1,
               boxShadow: "none",
               fontFamily: "'DM Sans', sans-serif",
-              "&:hover": { backgroundColor: "#2e8bc7", boxShadow: "none" },
+              "&:hover": { backgroundColor: "var(--primary-dark)", boxShadow: "none" },
             }}
           >
             Save
