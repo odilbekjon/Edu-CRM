@@ -33,6 +33,7 @@ export const EXTRA: Entry[] = [
   ["Go to previous page", "Oldingi sahifaga o'tish", "Перейти на предыдущую страницу"],
   ["Go to next page", "Keyingi sahifaga o'tish", "Перейти на следующую страницу"],
   ["Showing", "Ko'rsatilmoqda", "Показано"],
+  ["of", "dan", "из"],
   ["withdrawals", "yechishlar", "списаний"],
   ["Total expenses:", "Jami xarajatlar:", "Всего расходов:"],
   ["Select category", "Kategoriyani tanlang", "Выберите категорию"],

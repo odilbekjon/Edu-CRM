@@ -28,7 +28,7 @@ export const Lists = () => {
           </button>
         </div>
 
-        <PreviewNotice>Forms are saved only in this browser for now (no server yet), and there is no public link to share.</PreviewNotice>
+        <PreviewNotice server="Forms are saved on the server, but there is no public link to share.">Forms are saved only in this browser for now (no server yet), and there is no public link to share.</PreviewNotice>
 
         <div className={`${CARD_CLS} overflow-hidden`}>
           <div className="overflow-x-auto">

@@ -657,7 +657,7 @@ export const SingleGroup = () => {
               <Typography fontSize={14}>
                 <b>Price:</b> {group.price ? `${group.price.toLocaleString("ru-RU")} UZS` : "—"}
               </Typography>
-              <Typography fontSize={14}><b>Time:</b> {`${group.days} · ${group.lessonStartTime}`}</Typography>
+              <Typography fontSize={14}><b>Time:</b> <span>{group.days}</span>{` · ${group.lessonStartTime}`}</Typography>
             </Box>
 
             <Stack spacing={1}>

@@ -1,4 +1,5 @@
 import { useState, useRef } from "react";
+import { useSettingsSection } from "../../../../useSettingsSection";
 import {
   Box,
   Typography,
@@ -53,12 +54,13 @@ const defaultSettings: InvoiceSettings = {
 };
 
 const Invoice = () => {
-  const [settings, setSettings] = useState<InvoiceSettings>(defaultSettings);
+  // Real rejimda server omborida (general_settings.invoice); demo rejimda faqat xotirada. Yuklangan fayl nomi saqlanmaydi.
+  const { value: settings, patch, save, enabled } = useSettingsSection<InvoiceSettings>("general_settings", "invoice", defaultSettings);
   const [fileName, setFileName] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleChange = (key: keyof InvoiceSettings) => {
-    setSettings((prev) => ({ ...prev, [key]: !prev[key] }));
+    patch({ [key]: !settings[key] });
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -67,12 +69,8 @@ const Invoice = () => {
     }
   };
 
-  const handleSave = () => {
-    console.log("Saved settings:", settings);
-  };
-
   const handleCancel = () => {
-    setSettings(defaultSettings);
+    patch(defaultSettings);
     setFileName("");
   };
 
@@ -177,9 +175,9 @@ const Invoice = () => {
           ))}
 
           <Box sx={{ display: "flex", gap: 1.5, mt: 3 }}>
-            <Button disabled title="Coming soon"
+            <Button disabled={!enabled} title={enabled ? undefined : "Coming soon"}
               variant="contained"
-              onClick={handleSave}
+              onClick={() => void save()}
               sx={{
                 textTransform: "none",
                 bgcolor: "var(--primary)",

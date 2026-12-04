@@ -84,9 +84,10 @@ export const Archive = () => {
     const name = reasonName.trim();
     if (!name) return setReasonError("Required");
     if (reasons.some((r) => r.id !== dialog?.id && r.name.toLowerCase() === name.toLowerCase())) return setReasonError("A template with this name already exists");
-    if (dialog?.id != null) setReasons((prev) => prev.map((r) => (r.id === dialog.id ? { ...r, name } : r)));
-    else setReasons((prev) => [...prev, { id: nextId(), name }]);
-    setDialog(null);
+    const saved = dialog?.id != null
+      ? setReasons((prev) => prev.map((r) => (r.id === dialog.id ? { ...r, name } : r)))
+      : setReasons((prev) => [...prev, { id: nextId(), name }]);
+    if (saved) setDialog(null);
   };
 
   const deleteReason = (id: number) => {
@@ -138,7 +139,7 @@ export const Archive = () => {
           </button>
         </div>
 
-        <PreviewNotice>Templates are saved only in this browser for now (no server yet) and are not attached to archived students.</PreviewNotice>
+        <PreviewNotice server="Templates are saved on the server and are not attached to archived students.">Templates are saved only in this browser for now (no server yet) and are not attached to archived students.</PreviewNotice>
 
         <div className={`${CARD_CLS} overflow-hidden max-w-2xl`}>
           <div className="overflow-x-auto">

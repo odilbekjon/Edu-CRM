@@ -272,7 +272,7 @@ export const SettingsSms = () => {
                 {exampleText}
               </div>
               <p className="text-xs text-muted mt-2">
-                {symbolCount} symbols ( ~ {smsCount} SMS )
+                {`${symbolCount} symbols ( ~ ${smsCount} SMS )`}
               </p>
             </div>
 
@@ -403,7 +403,7 @@ export const SettingsSms = () => {
                   className="w-full text-sm text-body bg-surface border border-line rounded-md p-3 resize-y focus:outline-none focus:ring-2 focus:ring-[color:var(--primary)] focus:border-transparent"
                 />
                 <p className="text-xs text-muted mt-1">
-                  {newSymbolCount} symbols ( ~ {newSmsCount} SMS )
+                  {`${newSymbolCount} symbols ( ~ ${newSmsCount} SMS )`}
                 </p>
               </div>
 

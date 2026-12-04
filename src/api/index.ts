@@ -1,6 +1,6 @@
 import { http } from "./client";
 import type {
-  ApiBranch, ApiCourse, ApiExpense, ApiGroup, ApiLead, ApiNotification, ApiPayment, ApiReminder,
+  ApiAppData, ApiBranch, ApiCourse, ApiExpense, ApiGroup, ApiLead, ApiNotification, ApiPayment, ApiReminder,
   ApiRoom, ApiStudent, ApiStudentDetail, ApiUser, ApiWithdrawal, DashboardStats, ScheduleResponse,
 } from "./types";
 
@@ -121,4 +121,16 @@ export const gradesApi = {
   set: (data: { groupId: number; studentId: number; value: number; date?: string }) => http.put("/grades", data),
   rating: (query?: { from?: string; to?: string }) =>
     http.get<Array<{ studentId: number; name: string; group: string; grade: number }>>("/grades/rating", query),
+};
+
+/**
+ * Brauzerda saqlanib kelgan sozlama/ro'yxatlar (dam olish kunlari, formalar, blog, teglar, izohlar, maosh va h.k.)
+ * uchun server kalit-qiymat ombori. Faqat real rejimda (VITE_API_URL) ishlatiladi; demo rejimda localStorage.
+ * Kalitlar: holidays, archive_reasons, forms, blog, tags, salaries, general_settings, grade_settings,
+ * group_comments:<id>, group_discounts:<id>, teacher_notes:<id>.
+ */
+const appDataPath = (key: string) => `/app-data/${encodeURIComponent(key).replace(/%3A/gi, ":")}`;
+export const appDataApi = {
+  get: <T = unknown>(key: string) => http.get<ApiAppData<T>>(appDataPath(key)),
+  put: <T = unknown>(key: string, value: T) => http.put<ApiAppData<T>>(appDataPath(key), { value }),
 };

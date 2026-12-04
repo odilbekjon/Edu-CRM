@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useSettingsSection } from "../../../../useSettingsSection";
 import {
   Box,
   Typography,
@@ -14,6 +14,7 @@ import {
 } from "@mui/material";
 
 interface AccuralSettings {
+  paymentMode: string;
   allowSendingSms: boolean;
   hideStudentContacts: boolean;
   attendanceOnlyDuringLesson: boolean;
@@ -22,6 +23,7 @@ interface AccuralSettings {
 }
 
 const defaultSettings: AccuralSettings = {
+  paymentMode: "",
   allowSendingSms: false,
   hideStudentContacts: false,
   attendanceOnlyDuringLesson: false,
@@ -37,18 +39,15 @@ const paymentModes = [
 ];
 
 const Accural = () => {
-  const [paymentMode, setPaymentMode] = useState("");
-  const [settings, setSettings] = useState<AccuralSettings>(defaultSettings);
+  // Real rejimda server omborida (general_settings.accural); demo rejimda faqat xotirada
+  const { value: settings, patch, save, enabled } = useSettingsSection<AccuralSettings>("general_settings", "accural", defaultSettings);
+  const { paymentMode } = settings;
 
-  const handleChange = (key: keyof AccuralSettings) => {
-    setSettings((prev) => ({ ...prev, [key]: !prev[key] }));
+  const handleChange = (key: Exclude<keyof AccuralSettings, "paymentMode">) => {
+    patch({ [key]: !settings[key] });
   };
 
-  const handleSave = () => {
-    console.log("Saved:", { paymentMode, settings });
-  };
-
-  const checkboxItems: { key: keyof AccuralSettings; label: string }[] = [
+  const checkboxItems: { key: Exclude<keyof AccuralSettings, "paymentMode">; label: string }[] = [
     { key: "allowSendingSms", label: "Teachers: Allow sending SMS to their students" },
     { key: "hideStudentContacts", label: "Teachers: Hide student contacts" },
     { key: "attendanceOnlyDuringLesson", label: "Teachers: setting attendance only during the lesson" },
@@ -73,7 +72,7 @@ const Accural = () => {
         <Select
           displayEmpty
           value={paymentMode}
-          onChange={(e) => setPaymentMode(e.target.value)}
+          onChange={(e) => patch({ paymentMode: e.target.value })}
           renderValue={(val) =>
             val ? val : (
               <Typography color="text.disabled" fontSize={14}>
@@ -133,9 +132,9 @@ const Accural = () => {
 
       {/* Save button */}
       <Box mt={3}>
-        <Button disabled title="Coming soon"
+        <Button disabled={!enabled} title={enabled ? undefined : "Coming soon"}
           variant="contained"
-          onClick={handleSave}
+          onClick={() => void save()}
           sx={{
             textTransform: "none",
             bgcolor: "var(--primary)",

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Box, Button, Divider, Drawer, IconButton, TextField, Typography } from "@mui/material";
 import { MdClose } from "react-icons/md";
 import { useToast } from "../../Context/ToastContext";
+import { USE_MOCK } from "../../api";
 
 interface SendSmsModalProps {
   open: boolean;
@@ -41,7 +42,12 @@ export const SendSmsModal = ({
 
   const handleSend = () => {
     if (!message.trim() || noRecipients) return;
-    // Hozircha SMS-provayder ulanmagan (demo rejim) — haqiqiy yuborish backend ulanganda ishlaydi
+    if (!USE_MOCK) {
+      // Real rejim: SMS-provayder (Eskiz/PlayMobile) hali ulanmagan — "yuborildi" deb aldamaymiz, matn saqlanib qoladi
+      toast("SMS yuborilmadi: SMS-provayder hali ulanmagan", "warning");
+      return;
+    }
+    // Demo rejim — haqiqiy yuborish yo'q
     toast("Demo rejim: SMS haqiqatda yuborilmaydi (SMS-provayder ulanmagan)", "info");
     onSent?.(message);
     setMessage("");

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
+import { USE_MOCK } from "../../api";
 import { Notice } from "../Finance/ui";
 
 export interface NavItem {
@@ -33,10 +34,24 @@ export const SettingsNav = ({ items, label, sticky }: { items: NavItem[]; label:
   </nav>
 );
 
-/** Serverga hali ulanmagan ("faqat interfeys") bo'lim uchun ogohlantirish */
-export const PreviewNotice = ({ children }: { children?: ReactNode }) => (
-  <Notice>
-    <strong>Preview.</strong>{" "}
-    <span>{children ?? "This section is not connected to the server yet, so changes are not saved (coming soon)."}</span>
-  </Notice>
-);
+/**
+ * Serverga hali ulanmagan ("faqat interfeys" yoki "faqat shu brauzerda") bo'lim uchun ogohlantirish.
+ * `server` — real rejimda (VITE_API_URL) ko'rsatiladigan matn: ma'lumot serverga saqlanadigan bo'limlarda
+ * "faqat shu brauzerda saqlanadi" deyish noto'g'ri bo'lardi. null bo'lsa real rejimda ogohlantirish umuman chiqmaydi.
+ */
+export const PreviewNotice = ({ children, server }: { children?: ReactNode; server?: ReactNode | null }) => {
+  if (!USE_MOCK && server !== undefined) {
+    if (server === null) return null;
+    return (
+      <Notice>
+        <strong>Note.</strong> <span>{server}</span>
+      </Notice>
+    );
+  }
+  return (
+    <Notice>
+      <strong>Preview.</strong>{" "}
+      <span>{children ?? "This section is not connected to the server yet, so changes are not saved (coming soon)."}</span>
+    </Notice>
+  );
+};

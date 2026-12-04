@@ -49,12 +49,10 @@ export const Holidays = () => {
     if (!date) next.date = "Required";
     setErrors(next);
     if (Object.keys(next).length) return;
-    if (editing) {
-      update((prev) => prev.map((h) => (h.id === editing.id ? { ...h, name: name.trim(), date, affectsPayment } : h)));
-    } else {
-      update((prev) => [...prev, { id: nextId(), name: name.trim(), date, createdAt: today, affectsPayment }]);
-    }
-    setOpen(false);
+    const saved = editing
+      ? update((prev) => prev.map((h) => (h.id === editing.id ? { ...h, name: name.trim(), date, affectsPayment } : h)))
+      : update((prev) => [...prev, { id: nextId(), name: name.trim(), date, createdAt: today, affectsPayment }]);
+    if (saved) setOpen(false);
   };
 
   const handleDelete = (id: number) => {
@@ -71,7 +69,7 @@ export const Holidays = () => {
         </button>
       </div>
 
-      <PreviewNotice>Holidays are saved only in this browser for now (no server yet) and do not change payments or salaries.</PreviewNotice>
+      <PreviewNotice server="Holidays are saved on the server and do not change payments or salaries.">Holidays are saved only in this browser for now (no server yet) and do not change payments or salaries.</PreviewNotice>
 
       <div className={`${CARD_CLS} overflow-hidden`}>
         <Tabs

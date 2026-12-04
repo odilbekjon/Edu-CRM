@@ -13,6 +13,7 @@ import { type Group, type Teacher, type FlatStudent, formatDate } from "../../ty
 import { useData } from "../../Context/DataContext";
 import { RightDrawer } from "../../components/RightDrawer";
 import { phoneDigits } from "../../api";
+import { useServerDoc } from "../../api/useServerDoc";
 import { formatPhoneInput } from "../../components/AddStudent/studentForm";
 import { PAGE_PX, usePermissions } from "../Students/shared";
 
@@ -40,25 +41,10 @@ function getInitials(name: string) {
 
 type TabType = "profile" | "history" | "salary";
 
-/* ── Izohlar (backendda yo'q — brauzer xotirasida, o'qituvchi bo'yicha) ── */
+/* ── Izohlar: real rejimda server omborida (teacher_notes:<id>), demo rejimda brauzer xotirasida (o'qituvchi bo'yicha) ── */
 interface TeacherNote { id: number; text: string; at: string }
 const notesKey = (teacherId: number) => `crm_teacher_notes_${teacherId}`;
-const loadNotes = (teacherId: number): TeacherNote[] => {
-  try {
-    const raw = localStorage.getItem(notesKey(teacherId));
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? (parsed as TeacherNote[]) : [];
-  } catch {
-    return [];
-  }
-};
-const saveNotes = (teacherId: number, list: TeacherNote[]) => {
-  try {
-    localStorage.setItem(notesKey(teacherId), JSON.stringify(list));
-  } catch {
-    /* xotira yopiq yoki to'lgan */
-  }
-};
+const NO_NOTES: TeacherNote[] = [];
 
 const inputSx = {
   "& .MuiOutlinedInput-root": { borderRadius: "8px", fontSize: 13, bgcolor: "var(--surface)" },
@@ -197,7 +183,7 @@ const EditDrawer = ({
 };
 
 /* ── Izoh qo'shish ── */
-const NoteDialog = ({ open, onClose, onSave }: { open: boolean; onClose: () => void; onSave: (text: string) => void }) => {
+const NoteDialog = ({ open, onClose, onSave }: { open: boolean; onClose: () => void; onSave: (text: string) => boolean }) => {
   const [comment, setComment] = useState("");
   useEffect(() => { if (open) setComment(""); }, [open]);
   return (
@@ -216,7 +202,7 @@ const NoteDialog = ({ open, onClose, onSave }: { open: boolean; onClose: () => v
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
         <Button onClick={onClose} sx={{ color: "var(--muted)" }}>Cancel</Button>
-        <Button variant="contained" disabled={!comment.trim()} onClick={() => { onSave(comment.trim()); onClose(); }} sx={{ borderRadius: 2 }}>
+        <Button variant="contained" disabled={!comment.trim()} onClick={() => { if (onSave(comment.trim())) onClose(); }} sx={{ borderRadius: 2 }}>
           Save
         </Button>
       </DialogActions>
@@ -541,8 +527,14 @@ export const TeacherProfile = () => {
   const teacherId = Number(id);
   const teacher = teachers.find((t) => t.id === teacherId);
 
-  const [notes, setNotes] = useState<TeacherNote[]>(() => loadNotes(teacherId));
-  useEffect(() => { setNotes(loadNotes(teacherId)); setSelectedGroupId(null); }, [teacherId]);
+  const { value: notes, update: updateNotes } = useServerDoc<TeacherNote[]>({
+    serverKey: `teacher_notes:${teacherId}`,
+    localKey: notesKey(teacherId),
+    kind: "array",
+    initial: NO_NOTES,
+    enabled: Number.isInteger(teacherId) && teacherId > 0,
+  });
+  useEffect(() => { setSelectedGroupId(null); }, [teacherId]);
 
   if (!teacher && loading) {
     return <Box sx={{ p: 5, display: "grid", placeItems: "center" }}><CircularProgress size={28} /></Box>;
@@ -568,14 +560,11 @@ export const TeacherProfile = () => {
   ];
 
   const addNote = (text: string) => {
-    const next = [{ id: Date.now(), text, at: new Date().toISOString() }, ...notes];
-    setNotes(next);
-    saveNotes(teacher.id, next);
+    const note: TeacherNote = { id: Date.now(), text, at: new Date().toISOString() };
+    return updateNotes((prev) => [note, ...prev]);
   };
   const removeNote = (noteId: number) => {
-    const next = notes.filter((n) => n.id !== noteId);
-    setNotes(next);
-    saveNotes(teacher.id, next);
+    updateNotes((prev) => prev.filter((n) => n.id !== noteId));
   };
 
   const iconBtnSx = { width: 30, height: 30, border: "1px solid var(--border)", color: "var(--muted)", bgcolor: "var(--surface)", "&:hover": { bgcolor: "var(--surface-2)" } };

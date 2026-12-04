@@ -4,6 +4,7 @@ import { FiUsers } from "react-icons/fi";
 import { MdViewColumn, MdViewStream } from "react-icons/md";
 import type { ScheduleResponse } from "../../api";
 import type { ScheduleOrientation, ScheduleTab } from "../../types/dashboardTypes";
+import { tr } from "../../i18n";
 
 type ScheduleEvent = ScheduleResponse["events"][number];
 
@@ -111,8 +112,9 @@ const EventCard = ({ ev, compact = false }: { ev: ScheduleEvent; compact?: boole
   </Box>
 );
 
+// Sarlavha bitta matn bo'lib qoladi (DOM tarjimoni uni qismlarga bo'lolmaydi), shuning uchun sanalar oldindan o'giriladi
 const eventTitle = (ev: ScheduleEvent) =>
-  [ev.groupName, ev.courseName, ev.teacher, ev.dateRange].filter(Boolean).join(" · ");
+  [ev.groupName, ev.courseName, ev.teacher, ev.dateRange && tr(ev.dateRange)].filter(Boolean).join(" · ");
 
 // ─── Asosiy komponent ─────────────────────────────────────────────────────────
 

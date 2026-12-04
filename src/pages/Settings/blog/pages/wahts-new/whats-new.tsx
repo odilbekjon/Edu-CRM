@@ -96,7 +96,7 @@ export const WhatsNew = () => {
 
       <Divider sx={{ mb: 2, borderColor: "var(--border)" }} />
 
-      <PreviewNotice>Posts are saved only in this browser for now (no server yet).</PreviewNotice>
+      <PreviewNotice server={null}>Posts are saved only in this browser for now (no server yet).</PreviewNotice>
 
       {/* ── Two-panel layout ── */}
       <Box sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, gap: 2, alignItems: { xs: "stretch", md: "flex-start" } }}>

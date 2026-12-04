@@ -1,7 +1,8 @@
 import { Box, Typography, TextField, Button, Stack, Paper, IconButton } from "@mui/material";
 import { MdDeleteOutline } from "react-icons/md";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useAuth } from "../../../Context/AuthContext";
+import { useServerDoc } from "../../../api/useServerDoc";
 
 interface GroupComment {
   id: number;
@@ -10,26 +11,9 @@ interface GroupComment {
   at: string;
 }
 
-// Backendda guruh izohlari uchun joy yo'q — brauzer xotirasida (guruh bo'yicha) saqlanadi
+// Real rejimda server omborida (group_comments:<id>), demo rejimda brauzer xotirasida (guruh bo'yicha) saqlanadi
 const storageKey = (groupId: number) => `crm_group_comments_${groupId}`;
-
-const load = (groupId: number): GroupComment[] => {
-  try {
-    const raw = localStorage.getItem(storageKey(groupId));
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? (parsed as GroupComment[]) : [];
-  } catch {
-    return [];
-  }
-};
-
-const save = (groupId: number, list: GroupComment[]) => {
-  try {
-    localStorage.setItem(storageKey(groupId), JSON.stringify(list));
-  } catch {
-    /* xotira yopiq yoki to'lgan */
-  }
-};
+const NO_COMMENTS: GroupComment[] = [];
 
 const fmt = (iso: string) => {
   const d = new Date(iso);
@@ -41,23 +25,22 @@ const fmt = (iso: string) => {
 export const Comments = ({ groupId }: { groupId: number }) => {
   const { user } = useAuth();
   const [comment, setComment] = useState("");
-  const [comments, setComments] = useState<GroupComment[]>(() => load(groupId));
-
-  useEffect(() => { setComments(load(groupId)); }, [groupId]);
+  const { value: comments, update } = useServerDoc<GroupComment[]>({
+    serverKey: `group_comments:${groupId}`,
+    localKey: storageKey(groupId),
+    kind: "array",
+    initial: NO_COMMENTS,
+  });
 
   const add = () => {
     const text = comment.trim();
     if (!text) return;
-    const next = [{ id: Date.now(), text, author: user?.fullName ?? "", at: new Date().toISOString() }, ...comments];
-    setComments(next);
-    save(groupId, next);
-    setComment("");
+    const item: GroupComment = { id: Date.now(), text, author: user?.fullName ?? "", at: new Date().toISOString() };
+    if (update((prev) => [item, ...prev])) setComment("");
   };
 
   const remove = (id: number) => {
-    const next = comments.filter((c) => c.id !== id);
-    setComments(next);
-    save(groupId, next);
+    update((prev) => prev.filter((c) => c.id !== id));
   };
 
   return (

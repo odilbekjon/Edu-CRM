@@ -2,8 +2,10 @@ import { useMemo, useState } from "react";
 import { FiSettings, FiChevronUp, FiChevronDown, FiCalendar } from "react-icons/fi";
 import { useData } from "../../../../Context/DataContext";
 import { useAuth } from "../../../../Context/AuthContext";
+import { useServerDoc } from "../../../../api/useServerDoc";
+import { PreviewNotice } from "../../../Settings/common";
 import { BTN_GHOST, BTN_PRIMARY, CARD_CLS, fmtDate, localISO, monthKey } from "../../lib";
-import { Field, Notice, PageTitle, SelectInput, TextInput } from "../../ui";
+import { Field, PageTitle, SelectInput, TextInput } from "../../ui";
 
 // ---------- Types ----------
 type SalaryType =
@@ -56,6 +58,9 @@ const validateAmount = (raw: string, type: SalaryType): string | undefined => {
   return undefined;
 };
 
+interface SalaryDoc { rows: SalaryRow[] }
+const EMPTY_DOC: SalaryDoc = { rows: [] };
+
 export const Salaries = () => {
   const { teachers, courses, groups, apiStudents } = useData();
   const { user } = useAuth();
@@ -73,7 +78,11 @@ export const Salaries = () => {
   const [salaryType2, setSalaryType2] = useState<SalaryType>("Fixed");
   const [errors2, setErrors2] = useState<{ setting?: string; target?: string; value?: string }>({});
 
-  const [rows, setRows] = useState<SalaryRow[]>([]);
+  // Real rejimda qoidalar server omborida (salaries), demo rejimda faqat shu sahifa ochiq turguncha xotirada
+  const { value: salaryDoc, update: updateDoc } = useServerDoc<SalaryDoc>({ serverKey: "salaries", kind: "object", initial: EMPTY_DOC });
+  const rows = Array.isArray(salaryDoc.rows) ? salaryDoc.rows : EMPTY_DOC.rows;
+  const setRows = (fn: (prev: SalaryRow[]) => SalaryRow[]) =>
+    updateDoc((d) => ({ ...d, rows: fn(Array.isArray(d.rows) ? d.rows : []) }));
   const [monthDate, setMonthDate] = useState(monthKey());
 
   const setting = CALC_SETTINGS.find((s) => s.label === calcSetting);
@@ -99,8 +108,8 @@ export const Salaries = () => {
     const err = validateAmount(defaultCalcValue, defaultSalaryType);
     setDefaultError(err);
     if (err) return;
-    setRows((prev) => [...prev, { ...base(), calcSetting: "Default", salaryType: defaultSalaryType, amount: defaultCalcValue }]);
-    setDefaultCalcValue("");
+    const row: SalaryRow = { ...base(), calcSetting: "Default", salaryType: defaultSalaryType, amount: defaultCalcValue };
+    if (setRows((prev) => [...prev, row])) setDefaultCalcValue("");
   };
 
   const handleAddIndividual = () => {
@@ -116,7 +125,7 @@ export const Salaries = () => {
     if (targetKind === "course") row.course = target;
     if (targetKind === "group") row.group = target;
     if (targetKind === "student") row.student = target;
-    setRows((prev) => [...prev, row]);
+    if (!setRows((prev) => [...prev, row])) return;
     setCalcSetting("");
     setTarget("");
     setCalcValue2("");
@@ -132,10 +141,9 @@ export const Salaries = () => {
     <div className="p-4 sm:p-6">
       <PageTitle title="Salaries" />
 
-      <Notice>
-        <strong>Preview.</strong>{" "}
-        <span>Salary rules are kept only until you leave this page, and salary calculation is not available yet (coming soon).</span>
-      </Notice>
+      <PreviewNotice server="Salary rules are saved on the server, but salary calculation is not available yet (coming soon).">
+        Salary rules are kept only until you leave this page, and salary calculation is not available yet (coming soon).
+      </PreviewNotice>
 
       {/* Settings card */}
       <div className={CARD_CLS}>

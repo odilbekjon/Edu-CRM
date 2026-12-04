@@ -25,6 +25,10 @@ const PAGES: Record<string, () => JSX.Element> = {
   landing: LandingPage,
 };
 
+// Real rejimda (VITE_API_URL) serverga saqlanadigan bo'limlar (general_settings). Qolganlarida (SMS, integratsiyalar,
+// to'lov usullari, kirish sahifasi va h.k.) parol/token yoki fayl bor — ular saqlanmaydi, ogohlantirish qoladi
+const SERVER_SAVED = new Set(["general", "accural", "exams", "invoice"]);
+
 export const General = () => {
   const [activePage, setActivePage] = useState("general");
   const Page = PAGES[activePage] ?? GeneralContent;
@@ -61,7 +65,7 @@ export const General = () => {
 
       {/* Faol sahifa */}
       <div className="flex-1 min-w-0 bg-surface2">
-        <div className="px-4 pt-4 md:px-5"><PreviewNotice /></div>
+        <div className="px-4 pt-4 md:px-5"><PreviewNotice server={SERVER_SAVED.has(activePage) ? null : undefined} /></div>
         <Page />
       </div>
     </div>

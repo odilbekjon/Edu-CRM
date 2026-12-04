@@ -803,7 +803,7 @@ export const Students = () => {
             direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}
             sx={{ px: { xs: 1.5, sm: 3 }, py: 1.25, borderTop: "1px solid var(--border)" }}
           >
-            <Typography fontSize={13} color="text.secondary">{`${from}–${to} of ${filtered.length}`}</Typography>
+            <Typography fontSize={13} color="text.secondary">{`${from}–${to}`} <span>of</span> {filtered.length}</Typography>
             <Stack direction="row" alignItems="center" gap={1}>
               <TextField
                 select size="small" value={pageSize} aria-label="Rows per page"

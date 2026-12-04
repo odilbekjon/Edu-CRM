@@ -222,3 +222,10 @@ export interface ApiWithdrawal {
   group: { id: number; name: string; course: { name: string } } | null;
   createdBy: { id: number; fullName: string } | null;
 }
+
+/** GET/PUT /app-data/:key javobi. `value` hech yozilmagan bo'lsa null (massiv yoki obyekt, <= 200 KB) */
+export interface ApiAppData<T = unknown> {
+  key: string;
+  value: T | null;
+  updatedAt: string | null;
+}

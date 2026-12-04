@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { FiPlus } from "react-icons/fi";
 import { MdClose } from "react-icons/md";
@@ -7,7 +7,7 @@ import { useToast } from "../../../../../Context/ToastContext";
 import { BTN_GHOST, BTN_PRIMARY, CARD_CLS, FIELD_CLS } from "../../../../Finance/lib";
 import { Field, SelectInput, TextInput } from "../../../../Finance/ui";
 import { PreviewNotice } from "../../../common";
-import { readLocalItem, useLocalList } from "../../../useLocalList";
+import { useLocalList } from "../../../useLocalList";
 import { FORMS_KEY, type Block, type BlockType, type FormKind, type FormRecord } from "../../formTypes";
 
 const BLOCK_TYPES: BlockType[] = ["One of the list", "Short answer", "Long answer"];
@@ -69,23 +69,22 @@ const Preview = ({ draft, kind }: { draft: Draft; kind: FormKind }) => (
   </div>
 );
 
+type FormList = ReturnType<typeof useLocalList<FormRecord>>;
+
+/** Real rejimda forma ro'yxati serverdan keladi: yuklanguncha tahrirlagich ochilmaydi (bo'sh qoralama bilan adashmaslik uchun) */
 export const CreateForm = () => {
   const { id } = useParams<{ id?: string }>();
   const isEdit = id !== undefined;
-  const navigate = useNavigate();
-  const { toast } = useToast();
-  const { branches } = useData();
-  const { update, nextId } = useLocalList<FormRecord>(FORMS_KEY);
+  const { items, update, nextId, loaded, loadError } = useLocalList<FormRecord>(FORMS_KEY);
+  const existing = isEdit ? items.find((f) => f.id === Number(id)) : undefined;
 
-  const existing = useMemo(() => (isEdit ? readLocalItem<FormRecord>(FORMS_KEY, Number(id)) : undefined), [isEdit, id]);
-  const [kind, setKind] = useState<FormKind>(existing?.kind ?? "simple");
-  const [draft, setDraft] = useState<Draft>(() =>
-    existing
-      ? { name: existing.name, branch: existing.branch, section: existing.section, source: existing.source, blocks: existing.blocks }
-      : emptyDraft("simple"),
-  );
-  const [errors, setErrors] = useState<{ name?: string; blocks?: string }>({});
-
+  if (!loaded) {
+    return (
+      <div className="p-4 sm:p-6">
+        <p className="text-sm text-muted">{loadError ? "Could not load data" : "Loading..."}</p>
+      </div>
+    );
+  }
   if (isEdit && !existing) {
     return (
       <div className="p-4 sm:p-6">
@@ -94,6 +93,22 @@ export const CreateForm = () => {
       </div>
     );
   }
+  return <FormEditor key={existing?.id ?? "new"} existing={existing} update={update} nextId={nextId} />;
+};
+
+const FormEditor = ({ existing, update, nextId }: { existing: FormRecord | undefined } & Pick<FormList, "update" | "nextId">) => {
+  const isEdit = existing !== undefined;
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const { branches } = useData();
+
+  const [kind, setKind] = useState<FormKind>(existing?.kind ?? "simple");
+  const [draft, setDraft] = useState<Draft>(() =>
+    existing
+      ? { name: existing.name, branch: existing.branch, section: existing.section, source: existing.source, blocks: existing.blocks }
+      : emptyDraft("simple"),
+  );
+  const [errors, setErrors] = useState<{ name?: string; blocks?: string }>({});
 
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
   const patchBlock = (blockId: number, p: Partial<Block>) =>
@@ -133,8 +148,10 @@ export const CreateForm = () => {
     if (Object.keys(next).length) return;
 
     const record: FormRecord = { id: existing?.id ?? nextId(), kind, ...draft, name: draft.name.trim() };
-    if (existing) update((prev) => prev.map((f) => (f.id === record.id ? record : f)));
-    else update((prev) => [record, ...prev]);
+    const saved = existing
+      ? update((prev) => prev.map((f) => (f.id === record.id ? record : f)))
+      : update((prev) => [record, ...prev]);
+    if (!saved) return;
     toast(existing ? "Forma yangilandi" : "Forma saqlandi", "success");
     navigate("/settings/forms/list");
   };
@@ -146,7 +163,7 @@ export const CreateForm = () => {
 
   return (
     <div className="p-4 sm:p-6">
-      <PreviewNotice>Forms are saved only in this browser for now (no server yet).</PreviewNotice>
+      <PreviewNotice server={null}>Forms are saved only in this browser for now (no server yet).</PreviewNotice>
 
       {/* Header row */}
       <div className="flex flex-wrap items-center gap-3 mb-5">

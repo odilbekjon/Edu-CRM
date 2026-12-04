@@ -38,9 +38,10 @@ export const Tag = () => {
     if (items.some((t) => t.id !== editing?.id && t.name.toLowerCase() === clean.toLowerCase() && t.from === from)) {
       return setError("A tag with this name already exists");
     }
-    if (editing) update((prev) => prev.map((t) => (t.id === editing.id ? { ...t, name: clean, from } : t)));
-    else update((prev) => [...prev, { id: nextId(), name: clean, from }]);
-    setOpen(false);
+    const saved = editing
+      ? update((prev) => prev.map((t) => (t.id === editing.id ? { ...t, name: clean, from } : t)))
+      : update((prev) => [...prev, { id: nextId(), name: clean, from }]);
+    if (saved) setOpen(false);
   };
 
   const remove = (t: TagItem) => {
@@ -57,7 +58,7 @@ export const Tag = () => {
         </button>
       </div>
 
-      <PreviewNotice>Tags are saved only in this browser for now (no server yet).</PreviewNotice>
+      <PreviewNotice server={null}>Tags are saved only in this browser for now (no server yet).</PreviewNotice>
 
       <div className={`${CARD_CLS} overflow-hidden`}>
         <div className="overflow-x-auto">

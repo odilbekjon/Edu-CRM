@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { FiEye, FiEyeOff, FiLock, FiPhone } from "react-icons/fi";
 import logo from "../../assets/logo_ya.png";
 import blackLogo from "../../assets/logo_ya_black.png";
-import cover from "../../assets/login.png";
+import cover from "../../assets/login.webp";
 import { useAuth } from "../../Context/AuthContext";
 import { useThemeMode } from "../../Context/ThemeModeContext";
 import { LangMenu, ThemeToggle } from "../../components/PreferenceToggles";

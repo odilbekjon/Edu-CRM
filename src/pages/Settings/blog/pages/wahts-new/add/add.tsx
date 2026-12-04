@@ -102,7 +102,7 @@ export const BlogAdd = () => {
     }
     // Matn sifatida saqlanadi (What's new sahifasi oddiy matn ko'rsatadi)
     const content = (editorRef.current?.innerText ?? "").trim();
-    update((prev) => [{ id: nextId(), title: title.trim(), content }, ...prev]);
+    if (!update((prev) => [{ id: nextId(), title: title.trim(), content }, ...prev])) return;
     toast("Post saqlandi", "success");
     navigate("/settings/blog/whats-new");
   };
@@ -139,7 +139,7 @@ export const BlogAdd = () => {
           p: { xs: 2, md: 3 },
         }}
       >
-        <PreviewNotice>Posts are saved only in this browser for now (no server yet).</PreviewNotice>
+        <PreviewNotice server={null}>Posts are saved only in this browser for now (no server yet).</PreviewNotice>
 
         {/* Page title */}
         <Typography

@@ -5,17 +5,37 @@ import {
 import { FiUpload } from "react-icons/fi";
 import { MdAccessTime } from "react-icons/md";
 import { themeColors } from "../Shared";
+import { useSettingsSection } from "../../../../useSettingsSection";
+
+interface GeneralSettings {
+  companyName: string;
+  companyPhone: string;
+  startTime: string;
+  endTime: string;
+  lessonStartTime: boolean;
+  allStaffCoin: boolean;
+  branchPBX: boolean;
+  animation: boolean;
+  selectedColor: number;
+}
+
+const DEFAULTS: GeneralSettings = {
+  companyName: "Young Adults",
+  companyPhone: "915785930",
+  startTime: "08:00",
+  endTime: "20:00",
+  lessonStartTime: false,
+  allStaffCoin: false,
+  branchPBX: false,
+  animation: true,
+  selectedColor: 1,
+};
 
 const GeneralContent = () => {
-  const [companyName, setCompanyName] = useState("Young Adults");
-  const [companyPhone, setCompanyPhone] = useState("915785930");
-  const [startTime, setStartTime] = useState("08:00");
-  const [endTime, setEndTime] = useState("20:00");
-  const [lessonStartTime, setLessonStartTime] = useState(false);
-  const [allStaffCoin, setAllStaffCoin] = useState(false);
-  const [branchPBX, setBranchPBX] = useState(false);
-  const [animation, setAnimation] = useState(true);
-  const [selectedColor, setSelectedColor] = useState(1);
+  // Real rejimda server omborida (general_settings.general); demo rejimda faqat xotirada.
+  // Logo va oferta fayli yuklanmaydi (fayl saqlash yo'q) — ular faqat shu sahifada ko'rinadi.
+  const { value: s, patch, save, enabled } = useSettingsSection<GeneralSettings>("general_settings", "general", DEFAULTS);
+  const { companyName, companyPhone, startTime, endTime, lessonStartTime, allStaffCoin, branchPBX, animation, selectedColor } = s;
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [ofertaFile, setOfertaFile] = useState<string | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
@@ -34,7 +54,7 @@ const GeneralContent = () => {
             Company Name <span style={{ color: "red" }}>*</span>
           </Typography>
           <TextField fullWidth size="small" value={companyName}
-            onChange={(e) => setCompanyName(e.target.value)} sx={{ background: "var(--surface)" }} />
+            onChange={(e) => patch({ companyName: e.target.value })} sx={{ background: "var(--surface)" }} />
         </Box>
 
         {/* Company Phone */}
@@ -43,7 +63,7 @@ const GeneralContent = () => {
             Company Phone <span style={{ color: "red" }}>*</span>
           </Typography>
           <TextField fullWidth size="small" value={companyPhone}
-            onChange={(e) => setCompanyPhone(e.target.value)} sx={{ background: "var(--surface)" }} />
+            onChange={(e) => patch({ companyPhone: e.target.value })} sx={{ background: "var(--surface)" }} />
         </Box>
 
         {/* Start Time */}
@@ -52,7 +72,7 @@ const GeneralContent = () => {
             Start time <span style={{ color: "red" }}>*</span>
           </Typography>
           <TextField fullWidth size="small" type="time" value={startTime}
-            onChange={(e) => setStartTime(e.target.value)}
+            onChange={(e) => patch({ startTime: e.target.value })}
             InputProps={{ startAdornment: <MdAccessTime style={{ color: "var(--muted)", marginRight: 8 }} size={18} /> }}
             sx={{ background: "var(--surface)" }} />
         </Box>
@@ -63,7 +83,7 @@ const GeneralContent = () => {
             End time <span style={{ color: "red" }}>*</span>
           </Typography>
           <TextField fullWidth size="small" type="time" value={endTime}
-            onChange={(e) => setEndTime(e.target.value)}
+            onChange={(e) => patch({ endTime: e.target.value })}
             InputProps={{ startAdornment: <MdAccessTime style={{ color: "var(--muted)", marginRight: 8 }} size={18} /> }}
             sx={{ background: "var(--surface)" }} />
         </Box>
@@ -71,22 +91,22 @@ const GeneralContent = () => {
         {/* Toggles */}
         <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <Typography sx={{ fontSize: 13, color: "var(--text)" }}>Lesson start time: (step 5 minutes)</Typography>
-          <Switch checked={lessonStartTime} onChange={(e) => setLessonStartTime(e.target.checked)} size="small" />
+          <Switch checked={lessonStartTime} onChange={(e) => patch({ lessonStartTime: e.target.checked })} size="small" />
         </Box>
 
         <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <Typography sx={{ fontSize: 13, color: "var(--text)" }}>All staff can give coin</Typography>
-          <Switch checked={allStaffCoin} onChange={(e) => setAllStaffCoin(e.target.checked)} size="small" />
+          <Switch checked={allStaffCoin} onChange={(e) => patch({ allStaffCoin: e.target.checked })} size="small" />
         </Box>
 
         <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <Typography sx={{ fontSize: 13, color: "var(--text)" }}>Branch specific onlinePBX</Typography>
-          <Switch checked={branchPBX} onChange={(e) => setBranchPBX(e.target.checked)} size="small" />
+          <Switch checked={branchPBX} onChange={(e) => patch({ branchPBX: e.target.checked })} size="small" />
         </Box>
 
         <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <Typography sx={{ fontSize: 13, color: "var(--text)" }}>Animation</Typography>
-          <Switch checked={animation} onChange={(e) => setAnimation(e.target.checked)} size="small"
+          <Switch checked={animation} onChange={(e) => patch({ animation: e.target.checked })} size="small"
             sx={{
               "& .MuiSwitch-switchBase.Mui-checked": { color: "var(--primary)" },
               "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": { backgroundColor: "var(--primary)" },
@@ -119,7 +139,7 @@ const GeneralContent = () => {
           <Typography sx={{ fontSize: 13, color: "var(--text)", mb: 2 }}>Select theme color</Typography>
           <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
             {themeColors.map((tc, idx) => (
-              <Box key={idx} onClick={() => setSelectedColor(idx)} sx={{
+              <Box key={idx} onClick={() => patch({ selectedColor: idx })} sx={{
                 width: 36, height: 36, borderRadius: "50%", background: tc.color, cursor: "pointer",
                 border: tc.border ? "2px solid #b0b0b0" : selectedColor === idx ? "3px solid var(--primary)" : "2px solid transparent",
                 boxShadow: selectedColor === idx ? "0 0 0 2px #90caf9" : "0 1px 4px rgba(0,0,0,0.15)",
@@ -146,7 +166,7 @@ const GeneralContent = () => {
 
       <Divider sx={{ my: 4 }} />
 
-      <Button disabled title="Coming soon" variant="contained" sx={{
+      <Button disabled={!enabled} title={enabled ? undefined : "Coming soon"} onClick={() => void save()} variant="contained" sx={{
         background: "var(--primary)", textTransform: "none", fontWeight: 600,
         px: 4, py: 1, fontSize: "0.95rem", "&:hover": { background: "var(--primary-dark)" },
       }}>

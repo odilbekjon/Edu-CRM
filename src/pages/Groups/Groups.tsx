@@ -216,7 +216,7 @@ export const Groups = () => {
         <Stack direction="row" alignItems="baseline" gap={1.5} flexWrap="wrap">
           <Typography variant="h5" fontWeight={700} sx={{ fontSize: { xs: 22, sm: 26 } }}>Groups</Typography>
           <Typography fontSize={14} color="text.secondary">
-            {`${branchLabel} — ${filteredGroups.length} ta`}
+            <span>{branchLabel}</span>{" — "}<span>{`${filteredGroups.length} groups`}</span>
           </Typography>
         </Stack>
         <Stack direction="row" gap={1}>

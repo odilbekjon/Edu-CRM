@@ -17,6 +17,7 @@ import { MdCheck, MdClose, MdOutlineLocalOffer } from "react-icons/md";
 import { useEffect, useState } from "react";
 import type { Student } from "../../../types/crm";
 import { formatStudentPhone } from "../../../api";
+import { useServerDoc } from "../../../api/useServerDoc";
 
 interface Props {
   students: Student[];
@@ -30,18 +31,9 @@ type DiscountEntry = {
   cause: string;
 };
 
-// Chegirmalar uchun backend hali yo'q — brauzer xotirasida (guruh bo'yicha) saqlanadi
+// Real rejimda server omborida (group_discounts:<id>), demo rejimda brauzer xotirasida (guruh bo'yicha) saqlanadi
 const storageKey = (groupId: number) => `crm_group_discounts_${groupId}`;
-
-const loadDiscounts = (groupId: number): Record<number, DiscountEntry> => {
-  try {
-    const raw = localStorage.getItem(storageKey(groupId));
-    const parsed: unknown = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === "object" ? (parsed as Record<number, DiscountEntry>) : {};
-  } catch {
-    return {};
-  }
-};
+const NO_DISCOUNTS: Record<number, DiscountEntry> = {};
 
 const fmtDate = (d: Date) => {
   const dd = String(d.getDate()).padStart(2, "0");
@@ -57,21 +49,17 @@ const defaultDateRange = () => {
 };
 
 export const DiscountPrices = ({ students, groupId }: Props) => {
-  const [discounts, setDiscounts] = useState<Record<number, DiscountEntry>>(() => loadDiscounts(groupId));
+  const { value: discounts, update } = useServerDoc<Record<number, DiscountEntry>>({
+    serverKey: `group_discounts:${groupId}`,
+    localKey: storageKey(groupId),
+    kind: "object",
+    initial: NO_DISCOUNTS,
+  });
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draftAmount, setDraftAmount] = useState("");
   const [draftCause, setDraftCause] = useState("");
 
-  useEffect(() => { setDiscounts(loadDiscounts(groupId)); setEditingId(null); }, [groupId]);
-
-  const persist = (next: Record<number, DiscountEntry>) => {
-    setDiscounts(next);
-    try {
-      localStorage.setItem(storageKey(groupId), JSON.stringify(next));
-    } catch {
-      /* xotira yopiq yoki to'lgan */
-    }
-  };
+  useEffect(() => { setEditingId(null); }, [groupId]);
 
   const resetDraft = () => {
     setEditingId(null);
@@ -91,23 +79,27 @@ export const DiscountPrices = ({ students, groupId }: Props) => {
   const saveDiscount = (studentId: number) => {
     if (!amountValid) return;
     const range = defaultDateRange();
-    persist({
-      ...discounts,
+    const amount = Number(draftAmount);
+    const cause = draftCause.trim();
+    const saved = update((prev) => ({
+      ...prev,
       [studentId]: {
-        amount: Number(draftAmount),
-        startDate: discounts[studentId]?.startDate ?? range.startDate,
-        endDate: discounts[studentId]?.endDate ?? range.endDate,
-        cause: draftCause.trim(),
+        amount,
+        startDate: prev[studentId]?.startDate ?? range.startDate,
+        endDate: prev[studentId]?.endDate ?? range.endDate,
+        cause,
       },
-    });
-    resetDraft();
+    }));
+    if (saved) resetDraft();
   };
 
   const removeDiscount = (studentId: number) => {
-    const next = { ...discounts };
-    delete next[studentId];
-    persist(next);
-    if (editingId === studentId) resetDraft();
+    const saved = update((prev) => {
+      const next = { ...prev };
+      delete next[studentId];
+      return next;
+    });
+    if (saved && editingId === studentId) resetDraft();
   };
 
   return (

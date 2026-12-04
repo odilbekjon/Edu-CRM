@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { PreviewNotice } from "../../common";
+import { useSettingsSection } from "../../useSettingsSection";
 import { BsCheckCircleFill } from "react-icons/bs";
 import { FiMinus, FiPlus } from "react-icons/fi";
 
@@ -24,33 +24,43 @@ const Toggle = ({
   </button>
 );
 
+interface GradeSettings {
+  maxScore: 5 | 10;
+  customScore: number;
+  allowPastDates: boolean;
+  allowNonTeaching: boolean;
+  showCenterRating: boolean;
+  showBranchRating: boolean;
+}
+
+const DEFAULTS: GradeSettings = {
+  maxScore: 5,
+  customScore: 5,
+  allowPastDates: false,
+  allowNonTeaching: false,
+  showCenterRating: false,
+  showBranchRating: false,
+};
+
 export const Grade = () => {
-  const [maxScore, setMaxScore] = useState<5 | 10>(5);
-  const [customScore, setCustomScore] = useState(5);
+  // Real rejimda server omborida (grade_settings); demo rejimda faqat xotirada
+  const { value: s, patch, save, enabled } = useSettingsSection<GradeSettings>("grade_settings", null, DEFAULTS);
+  const { maxScore, allowPastDates, allowNonTeaching, showCenterRating, showBranchRating } = s;
+  const customScore = Number.isFinite(s.customScore) && s.customScore >= 1 ? s.customScore : DEFAULTS.customScore;
 
-  const [allowPastDates, setAllowPastDates] = useState(false);
-  const [allowNonTeaching, setAllowNonTeaching] = useState(false);
-  const [showCenterRating, setShowCenterRating] = useState(false);
-  const [showBranchRating, setShowBranchRating] = useState(false);
-
-  const handleDecrement = () => {
-    setCustomScore((prev) => Math.max(1, prev - 1));
-  };
-
-  const handleIncrement = () => {
-    setCustomScore((prev) => prev + 1);
-  };
+  const handleDecrement = () => patch({ customScore: Math.max(1, customScore - 1) });
+  const handleIncrement = () => patch({ customScore: customScore + 1 });
 
   const handleCustomInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = parseInt(e.target.value);
-    if (!isNaN(val) && val >= 1) setCustomScore(val);
+    if (!isNaN(val) && val >= 1) patch({ customScore: val });
   };
 
   return (
     <div className="p-4 sm:p-6">
       <h1 className="text-xl sm:text-2xl font-semibold text-ink mb-4">Grade</h1>
 
-      <PreviewNotice />
+      <PreviewNotice server="Grade settings are saved on the server, but they do not change how grades are given yet." />
 
       <div className="bg-surface rounded-xl shadow-sm p-4 sm:p-6 max-w-4xl">
         {/* Attention Banner */}
@@ -71,7 +81,7 @@ export const Grade = () => {
           <div className="flex items-center gap-2">
             {/* Preset Buttons */}
             <button
-              onClick={() => setMaxScore(5)}
+              onClick={() => patch({ maxScore: 5 })}
               className={`w-12 h-10 rounded-md text-sm font-medium transition-colors ${
                 maxScore === 5
                   ? "bg-[color:var(--primary)] text-white"
@@ -81,7 +91,7 @@ export const Grade = () => {
               5
             </button>
             <button
-              onClick={() => setMaxScore(10)}
+              onClick={() => patch({ maxScore: 10 })}
               className={`w-12 h-10 rounded-md text-sm font-medium transition-colors ${
                 maxScore === 10
                   ? "bg-[color:var(--primary)] text-white"
@@ -123,7 +133,7 @@ export const Grade = () => {
             </span>
             <Toggle
               checked={allowPastDates}
-              onChange={() => setAllowPastDates((p) => !p)}
+              onChange={() => patch({ allowPastDates: !allowPastDates })}
             />
           </div>
 
@@ -133,7 +143,7 @@ export const Grade = () => {
             </span>
             <Toggle
               checked={allowNonTeaching}
-              onChange={() => setAllowNonTeaching((p) => !p)}
+              onChange={() => patch({ allowNonTeaching: !allowNonTeaching })}
             />
           </div>
 
@@ -143,7 +153,7 @@ export const Grade = () => {
             </span>
             <Toggle
               checked={showCenterRating}
-              onChange={() => setShowCenterRating((p) => !p)}
+              onChange={() => patch({ showCenterRating: !showCenterRating })}
             />
           </div>
 
@@ -153,14 +163,19 @@ export const Grade = () => {
             </span>
             <Toggle
               checked={showBranchRating}
-              onChange={() => setShowBranchRating((p) => !p)}
+              onChange={() => patch({ showBranchRating: !showBranchRating })}
             />
           </div>
         </div>
 
         {/* Save Button */}
         <div className="flex justify-center">
-          <button disabled title="Coming soon" className="disabled:opacity-50 disabled:cursor-not-allowed bg-[color:var(--primary)] hover:bg-[color:var(--primary-dark)] text-white px-8 py-2.5 rounded-md text-sm font-medium transition-colors">
+          <button
+            type="button"
+            disabled={!enabled}
+            title={enabled ? undefined : "Coming soon"}
+            onClick={() => void save()}
+            className="disabled:opacity-50 disabled:cursor-not-allowed bg-[color:var(--primary)] hover:bg-[color:var(--primary-dark)] text-white px-8 py-2.5 rounded-md text-sm font-medium transition-colors">
             Save
           </button>
         </div>

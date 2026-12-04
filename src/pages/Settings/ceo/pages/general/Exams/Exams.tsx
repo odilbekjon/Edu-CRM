@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useSettingsSection } from "../../../../useSettingsSection";
 
 const OPTIONS = [
   { key: "active", label: "Exams: show active students" },
@@ -8,8 +8,12 @@ const OPTIONS = [
   { key: "deleted", label: "Exams: show deleted students" },
 ];
 
+type ExamsSettings = Record<string, boolean>;
+const DEFAULTS: ExamsSettings = {};
+
 const Exams = () => {
-  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  // Real rejimda server omborida (general_settings.exams); demo rejimda faqat xotirada
+  const { value: checked, patch, save, enabled } = useSettingsSection<ExamsSettings>("general_settings", "exams", DEFAULTS);
 
   return (
     <div className="p-4 md:p-5">
@@ -22,7 +26,7 @@ const Exams = () => {
               id={`exams-${o.key}`}
               type="checkbox"
               checked={!!checked[o.key]}
-              onChange={(e) => setChecked((c) => ({ ...c, [o.key]: e.target.checked }))}
+              onChange={(e) => patch({ [o.key]: e.target.checked })}
               className="w-4 h-4 accent-[color:var(--primary)]"
             />
             <span>{o.label}</span>
@@ -31,8 +35,9 @@ const Exams = () => {
         <div>
           <button
             type="button"
-            disabled
-            title="Coming soon"
+            disabled={!enabled}
+            title={enabled ? undefined : "Coming soon"}
+            onClick={() => void save()}
             className="bg-[color:var(--primary)] text-white py-2 px-6 rounded-full text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Save
